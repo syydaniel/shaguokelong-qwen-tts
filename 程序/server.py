@@ -25,7 +25,7 @@ def state():
                 presets={k: dict(v, short=core.timbre_label(k)) for k, v in core.PRESETS.items()},
                 job=JOB, poly=core.POLY_FILE.read_text("utf-8") if core.POLY_FILE.exists() else core.POLY_DEFAULT,
                 builtin_poly=[x[2] for x in core.BUILTIN_POLY], rounds=core.round_state(), repeats=core.REPEATS,
-                system=core.system_info(), estimate=core.estimate(minutes=1))
+                system=core.system_info(), estimate=core.estimate(minutes=1), voices=core.list_voices())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -122,6 +122,12 @@ class Handler(BaseHTTPRequestHandler):
                 return job("round2", core.job_round2, j.get("chips", []), j.get("text", ""), j.get("line", ""))
             if p == "/api/pick2":
                 return self.send_json(core.pick_round2(j["label"]))
+            if p == "/api/voice_save":
+                return self.send_json(core.save_voice(j.get("name", "")))
+            if p == "/api/voice_load":
+                if core.JOB["busy"]:
+                    return self.send_json(BUSY)
+                return self.send_json(core.load_voice(j.get("name", "")))
             if p == "/api/settings":
                 return self.send_json(core.update_settings(j))
             if p == "/api/poly":

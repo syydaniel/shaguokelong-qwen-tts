@@ -100,6 +100,24 @@ canvas{flex:1;min-width:0;height:42px;width:100%;display:block}
 .bitem.liked{outline:2px solid var(--sel);background:var(--sel-bg)}
 .chipb.on{background:var(--sel);border-color:var(--sel);color:#fff}
 [hidden]{display:none!important}
+/* 开始页：我的音色 */
+.homegrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.homegrid{grid-template-columns:1fr}}
+.bigc{display:grid;gap:10px;align-content:start}
+.bigc .ic{font-size:30px;line-height:1}
+.vlist{display:grid;gap:8px}
+.vitem{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.vitem.cur{border-color:var(--sel);background:var(--sel-bg)}
+/* 引导教程 */
+.tour-mask{position:fixed;inset:0;z-index:50}
+.tour-hole{position:fixed;z-index:50;border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.72);outline:2px solid #e3b341;outline-offset:2px;transition:all .35s ease;pointer-events:none}
+.tour-hole.none{width:0;height:0;left:50%;top:40%;outline:none}
+.tour-box{position:fixed;z-index:51;width:min(380px,90vw);background:var(--card);color:var(--ink);border-radius:14px;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.35);display:grid;gap:10px;transition:all .35s ease}
+.tour-box h3{margin:0;font-size:17px}
+.tour-box p{margin:0;color:var(--muted);font-size:14px}
+.tour-box .row{justify-content:space-between}
+.tour-dots{font-size:12px;color:var(--muted)}
+.retour{display:block;margin:14px 6px 0;font-size:12.5px;color:var(--muted);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
 @media (max-width:760px){.app{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:16px}}
 </style>
 </head>
@@ -122,10 +140,10 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const au = (p, v) => `<audio controls preload="none" src="/audio?p=${encodeURIComponent(p)}&v=${v || Date.now()}"></audio>`;
 const GROUPS = {N:'底噪', P:'严肃稿', S:'口语稿', F:'自由发挥', U:'导入的录音'};
-const STEPS = [['env', '准备环境'], ['rec', '录音'], ['r1', '第一轮：12 条盲选'], ['r2', '第二轮：按感觉微调'], ['gen', '生成配音'], ['tim', '音色后期']];
-let S = null, step = localStorage.getItem('kit-step') || 'env', proj = null, projName = localStorage.getItem('kit-proj') || '';
+const STEPS = [['home', '开始：我的音色'], ['env', '准备环境'], ['rec', '录音'], ['r1', '第一轮：12 条盲选'], ['r2', '第二轮：按感觉微调'], ['gen', '生成配音'], ['tim', '音色后期']];
+let S = null, step = localStorage.getItem('kit-step') || 'home', proj = null, projName = localStorage.getItem('kit-proj') || '';
 let likes = [], lastJob = null;
-if (!STEPS.some(s => s[0] === step)) step = 'env';
+if (!STEPS.some(s => s[0] === step)) step = 'home';
 
 async function api(path, body, method){
   const r = await fetch(path, body === undefined ? {} : {method: method || 'POST', headers:{'X-Kit':'1','Content-Type':'application/json'}, body: JSON.stringify(body)});
@@ -144,13 +162,14 @@ function doneMap(){
     env: S.env.slice(3).every(e => e.ok),
     rec: Object.keys(t).filter(k => 'PSFU'.includes(k[0])).length >= 6,
     r1: !!(R.r1 && R.r1.chosen), r2: !!(R.r2 && R.r2.chosen),
-    gen: S.projects.length > 0, tim: false };
+    gen: S.projects.length > 0, tim: false, home: (S.voices || []).length > 0 };
 }
 function renderNav(){
   const d = doneMap();
   $('#steps').innerHTML = STEPS.map(([k, name], i) =>
-    `<button class="${k === step ? 'on' : ''} ${d[k] ? 'done' : ''}" data-step="${k}"><span class="n">${d[k] ? '✓' : i + 1}</span>${name}</button>`).join('')
-    + (S.config.ref ? `<div class="navcfg">现在的基准<br><b>${esc(S.config.ref)}</b> · ${S.config.cpm} 字/分 · ${esc(tlabel(S.config.timbre))}</div>` : '');
+    `<button class="${k === step ? 'on' : ''} ${d[k] && k !== 'home' ? 'done' : ''}" data-step="${k}"><span class="n">${k === 'home' ? '★' : d[k] ? '✓' : i}</span>${name}</button>`).join('')
+    + (S.config.ref ? `<div class="navcfg">现在用的${S.config.voice ? `音色「<b>${esc(S.config.voice)}</b>」` : '基准'}<br><b>${esc(S.config.ref)}</b> · ${S.config.cpm} 字/分 · ${esc(tlabel(S.config.timbre))}</div>` : '')
+    + `<button class="retour" onclick="tour(0)">重新看一遍引导</button>`;
   $$('#steps button').forEach(b => b.onclick = () => go(b.dataset.step));
 }
 function go(k){ step = k; localStorage.setItem('kit-step', k); renderNav(); render(); scrollTo(0, 0); }
@@ -185,9 +204,74 @@ async function runJob(path, body){
 }
 
 function render(){
-  ({env: vEnv, rec: vRec, r1: vR1, r2: vR2, gen: vGen, tim: vTim})[step]($('#view'));
+  ({home: vHome, env: vEnv, rec: vRec, r1: vR1, r2: vR2, gen: vGen, tim: vTim})[step]($('#view'));
 }
 function next(k, label){ return `<div class="row"><button class="b p" onclick="go('${k}')">${label} →</button></div>`; }
+
+// ───────── 开始：新建音色，或者用已有的音色 ─────────
+function vHome(v){
+  const V = S.voices || [], c = S.config;
+  v.innerHTML = `<h2>开始</h2>
+  <p class="lead">一个「音色」就是一整套选好的东西：哪条录音当参考、每分钟念多少字、用什么音色后期、句子之间停多久。第一次用先新建一个；以后直接选一个已有的音色，就能去配稿子。</p>
+  <div class="homegrid">
+    <div class="card bigc"><div class="ic">🎙️</div><h3 style="margin:0">新建一个音色</h3>
+      <p class="sub" style="margin:0">录一遍自己的声音（约 15 分钟），再盲听两轮，挑出最像你的那一版，最后保存成音色。</p>
+      <div class="row"><button class="b p" onclick="go('${doneMap().env ? 'rec' : 'env'}')">开始新建 →</button></div></div>
+    <div class="card bigc"><div class="ic">📂</div><h3 style="margin:0">用已有的音色</h3>
+      ${V.length ? `<div class="vlist">${V.map(x => `<div class="vitem ${c.voice === x.name ? 'cur' : ''}"><div><b>${esc(x.name)}</b><div class="sub">${esc(x.ref)} · ${x.cpm} 字/分 · ${esc(x.timbre)} · ${esc(x.saved)}</div></div>
+        ${c.voice === x.name ? '<span class="chip ok">正在用</span>' : `<button class="b s vload" data-n="${esc(x.name)}">用这个</button>`}</div>`).join('')}</div>
+        ${c.voice ? `<div class="row"><button class="b p" onclick="go('gen')">用「${esc(c.voice)}」去配稿子 →</button></div>` : ''}`
+      : '<p class="sub" style="margin:0">还没有保存过音色。新建一个，在第二轮选好以后点「保存为音色」，以后就会出现在这里。</p>'}</div>
+  </div>`;
+  $$('.vload').forEach(b => b.onclick = async () => { try { await api('/api/voice_load', {name:b.dataset.n}); await refresh(); } catch (e){ toast(e); } });
+}
+function voiceCard(){
+  if (!S.config.ref) return '';
+  return `<div class="card soft"><h3 style="margin:0">保存为音色</h3>
+  <div class="sub">把现在选好的参考音、语速、音色和停顿一起存起来，起个名字。下次打开，在「开始」页点一下就能接着用，不用重新录、重新选。</div>
+  <div class="row"><input type="text" id="vname" placeholder="名字，比如 讲课的我" value="${esc(S.config.voice || '')}" style="flex:1"><button class="b p" id="vsave">保存</button></div></div>`;
+}
+function bindVoiceCard(){
+  if ($('#vsave')) $('#vsave').onclick = async () => {
+    const n = $('#vname').value.trim(); if (!n){ toast('先起个名字'); return; }
+    try { const r = await api('/api/voice_save', {name:n}); await refresh(); toast(`已保存为音色「${r.name}」。下次在「开始」页直接选它。`); } catch (e){ toast(e); }
+  };
+}
+
+// ───────── 第一次打开时的引导（可以跳过）─────────
+const TOUR = [
+  {t:'欢迎', p:'这个网页帮你做三件事：录下你的声音 → 盲听挑出最像你的那一版 → 用它给稿子配音。全部在你自己的电脑上跑，不上传。花一分钟看看怎么用，也可以直接跳过。'},
+  {sel:'[data-step="home"]', t:'开始：我的音色', p:'每次打开先到这里。第一次用点「新建一个音色」；以后保存过的音色会列在这里，点「用这个」就能直接去配稿子。'},
+  {sel:'[data-step="rec"]', t:'录音（约 15 分钟）', p:'先录 5 秒安静的房间声（底噪），再录严肃稿和口语稿各 5 条、每条 3 遍，最后自由回答 5 个问题。录完会自动听写核对，标黄只是提醒和稿子有出入，可以重录也可以不录。'},
+  {sel:'[data-step="r1"]', t:'第一轮：12 条盲选', p:'用不同的录音、不同的语速各克隆一句话，打乱顺序让你听，不告诉你哪条是哪条。挑 1 到 2 条最像你、听着最舒服的。'},
+  {sel:'[data-step="r2"]', t:'第二轮：按感觉微调', p:'说说哪里不满意：太快了、太慢了、再暖一点、再亮一点，或者自己写一句。再出 5 条给你盲听，可以来好几轮。选好以后记得「保存为音色」。'},
+  {sel:'[data-step="gen"]', t:'生成配音', p:'把稿子贴进来。每句念好几遍，自动用听写挑最准的一遍；哪个字念错了，直接写出正确的念法，它会重念这一句，并记住以后都这样念。'},
+  {sel:'[data-step="tim"]', t:'音色后期', p:'最后给整条配音套一个音色，比如磁性一点、像纪录片旁白、像深夜电台。成品、干声和字幕都在「输出」文件夹里。'},
+];
+let tourAt = -1;
+function tourClear(){ $$('.tour-mask,.tour-hole,.tour-box').forEach(x => x.parentNode.removeChild(x)); }
+function tour(i){
+  tourAt = i; tourClear();
+  if (i < 0 || i >= TOUR.length){ tourAt = -1; localStorage.setItem('kit-tour', 'done'); return; }
+  const T = TOUR[i], el = T.sel && $(T.sel);
+  const mask = document.createElement('div'); mask.className = 'tour-mask';
+  const hole = document.createElement('div'); hole.className = 'tour-hole' + (el ? '' : ' none');
+  const box = document.createElement('div'); box.className = 'tour-box';
+  box.innerHTML = `<h3>${T.t}</h3><p>${T.p}</p><div class="row"><span class="tour-dots">${i + 1} / ${TOUR.length}</span>
+    <span class="row"><button class="b s" id="tskip">跳过引导</button>${i ? '<button class="b s" id="tprev">上一步</button>' : ''}<button class="b s p" id="tnext">${i === TOUR.length - 1 ? '开始用' : '下一步'}</button></span></div>`;
+  document.body.append(mask, hole, box);
+  if (el){
+    const r = el.getBoundingClientRect(), pad = 6;
+    Object.assign(hole.style, {left:r.left - pad + 'px', top:r.top - pad + 'px', width:r.width + pad * 2 + 'px', height:r.height + pad * 2 + 'px'});
+    if (innerWidth < 760) Object.assign(box.style, {left:'5vw', top:Math.min(innerHeight - box.offsetHeight - 16, r.bottom + 14) + 'px'});
+    else Object.assign(box.style, {left:Math.min(innerWidth - box.offsetWidth - 16, r.right + 18) + 'px', top:Math.max(16, Math.min(innerHeight - box.offsetHeight - 16, r.top - 10)) + 'px'});
+  } else Object.assign(box.style, {left:(innerWidth - box.offsetWidth) / 2 + 'px', top:innerHeight * .3 + 'px'});
+  $('#tskip').onclick = () => tour(-1);
+  $('#tnext').onclick = () => tour(i + 1);
+  if ($('#tprev')) $('#tprev').onclick = () => tour(i - 1);
+}
+addEventListener('resize', () => { if (tourAt >= 0) tour(tourAt); });
+addEventListener('keydown', e => { if (tourAt >= 0 && e.key === 'Escape') tour(-1); });
 
 // ───────── 1 准备环境 ─────────
 function vEnv(v){
@@ -558,10 +642,10 @@ function vR2(v){
     <input type="text" id="feel" style="width:100%" placeholder="也可以自己写，比如：稍微慢一点，声音再厚一点">
     <input type="text" id="line2" style="width:100%" placeholder="试听句（留空 = 自动换一句）">
     <div class="row"><button class="b p" id="go2">生成 5 条，开始盲听</button><span class="sub">大约 1 分钟</span></div></div>`;
-    if (r && r.chosen) html += next('gen', '满意了，下一步：生成配音');
+    if (r && r.chosen) html += voiceCard() + next('gen', '满意了，下一步：生成配音');
     else html += `<div class="row"><button class="b" onclick="go('gen')">第一轮那条已经满意，直接去生成配音 →</button></div>`;
   }
-  v.innerHTML = html;
+  v.innerHTML = html; bindVoiceCard();
   $$('.chipb').forEach(b => b.onclick = () => {
     const k = b.dataset.k, opp = {'太快了':'太慢了','太慢了':'太快了','再暖一点':'再亮一点','再亮一点':'再暖一点'}[k];
     chipsOn = chipsOn.includes(k) ? chipsOn.filter(x => x !== k) : chipsOn.filter(x => x !== opp).concat(k);
@@ -669,7 +753,7 @@ function vTim(v){
   else if (!projName || !S.projects.some(p => p.name === projName)){ projName = S.projects[0].name; loadProject(); }
 }
 
-refresh().then(() => { const names = recNames(); cur = names.find(n => !S.takes[n]) || 'N1'; render(); pollJob(); if (Object.values(S.takes).some(t => t.asr && t.asr.status === 'pending')) pollAsr(); });
+refresh().then(() => { const names = recNames(); cur = names.find(n => !S.takes[n]) || 'N1'; render(); pollJob(); if (!localStorage.getItem('kit-tour')) setTimeout(() => tour(0), 400); if (Object.values(S.takes).some(t => t.asr && t.asr.status === 'pending')) pollAsr(); });
 requestAnimationFrame(drawMeter);
 </script>
 </body>

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>声音克隆傻瓜包 · 安装进度</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#111317; --card:#1a1d23; --line:#2a2e36; --text:#e8e6e1; --dim:#8b8f98; --gold:#e3b341; --ok:#5fbf7f; --bad:#e5645b; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--text);
+         font:16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .card { width:min(620px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:32px 36px; }
+  h1 { margin:0 0 4px; font-size:22px; font-weight:600; }
+  .sub { color:var(--dim); font-size:14px; margin-bottom:24px; }
+  .bar { height:12px; background:#0c0e11; border-radius:6px; overflow:hidden; border:1px solid var(--line); }
+  .fill { height:100%; width:0; background:linear-gradient(90deg, #b8862a, var(--gold)); transition:width .8s ease; }
+  .nums { display:flex; justify-content:space-between; margin:10px 0 22px; font-size:14px; color:var(--dim); }
+  .nums b { color:var(--text); font-size:20px; font-weight:600; }
+  ol { list-style:none; padding:0; margin:0; }
+  li { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line); color:var(--dim); }
+  li .dot { flex:0 0 22px; height:22px; border-radius:50%; border:2px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:13px; margin-top:2px; }
+  li.now { color:var(--text); } li.now .dot { border-color:var(--gold); animation:pulse 1.4s infinite; }
+  li.done .dot { border-color:var(--ok); background:var(--ok); color:#111; }
+  li .detail { font-size:13px; color:var(--gold); }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(227,179,65,.18); } }
+  .end { display:none; margin-top:22px; padding:14px 16px; border-radius:10px; background:rgba(95,191,127,.12); border:1px solid rgba(95,191,127,.35); }
+  .err { display:none; margin-top:22px; padding:14px 16px; border-radius:10px; background:rgba(229,100,91,.12); border:1px solid rgba(229,100,91,.35); }
+  .wait { color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>声音克隆傻瓜包 · 正在安装</h1>
+  <div class="sub">这一页会自己刷新，不用管它。全部装在工具包文件夹里，不动电脑上别的东西。</div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="nums"><span><b id="pct">0%</b></span><span id="time">已用 0 分钟</span></div>
+  <ol id="steps"><li class="wait">正在启动安装…</li></ol>
+  <div class="end" id="end">全部装好了。<span id="endtxt"></span></div>
+  <div class="err" id="err"></div>
+</div>
+<script>
+// 安装脚本每隔几秒写一次同一文件夹里的「安装进度.js」（内容是 window.P = {...}），这里每两秒重新读一次。
+function load() {
+  const old = document.getElementById("pjs"); if (old) old.remove();
+  const s = document.createElement("script"); s.id = "pjs"; s.src = "安装进度.js?t=" + Date.now();
+  s.onload = draw; document.head.appendChild(s);
+}
+function mins(s) { return s < 60 ? Math.max(1, Math.round(s)) + " 秒" : Math.round(s / 60) + " 分钟"; }
+function draw() {
+  const P = window.P; if (!P) return;
+  document.getElementById("fill").style.width = P.pct + "%";
+  document.getElementById("pct").textContent = P.pct + "%";
+  const used = (P.updated - P.started);
+  document.getElementById("time").textContent = "已用 " + mins(used) + (P.eta_s ? " · 大约还要 " + mins(P.eta_s) : "");
+  document.getElementById("steps").innerHTML = P.steps.map((t, i) => {
+    const n = i + 1, st = n < P.step || (n === P.step && P.done) ? "done" : n === P.step ? "now" : "";
+    const d = n === P.step && P.detail ? `<div class="detail">${P.detail}</div>` : "";
+    return `<li class="${st}"><span class="dot">${st === "done" ? "✓" : n}</span><div>${t}${d}</div></li>`;
+  }).join("");
+  if (P.finished) {
+    document.querySelector("h1").textContent = "声音克隆傻瓜包 · 安装完成";
+    document.getElementById("end").style.display = "block";
+    document.getElementById("endtxt").textContent = "用了 " + mins(used) + "。录音网页会自动打开；没打开的话，回到 AI 对话里说「打开录音网页」，或者双击工具包里的「2_打开」。";
+  }
+  if (P.error) { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = P.error; }
+}
+load(); setInterval(() => { if (!(window.P && (window.P.finished || window.P.error))) load(); }, 2000);
+</script>
+</body>
+</html>

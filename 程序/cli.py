@@ -2,12 +2,17 @@
 """声音克隆傻瓜包的命令行入口，给大模型（Claude Code、Codex 等）调用。录音和盲选要人来做，在网页里完成；
 配置存好以后，生成配音、重念、套音色都可以用这里的命令。
 
-  python 程序/cli.py status                                  看环境、录音、配置和已有项目
+  python 程序/cli.py status                                  看环境、录音、配置、已存的音色和已有项目
+  python 程序/cli.py progress                                安装进度（下载到哪了、还要多久）和正在生成的配音进度
   python 程序/cli.py sysinfo                                 这台电脑的系统、芯片、内存、显卡，能不能跑
   python 程序/cli.py estimate [--file 稿子.txt | --minutes 3]  估算配这段音要多久（默认按 1 分钟成品算）
   python 程序/cli.py bench                                   测速：念 5 句、听写 5 次，记下这台电脑的真实速度
   python 程序/cli.py download                                下载模型
-  python 程序/cli.py generate --name 第一期 --file 稿子.txt   按存好的配置生成整条配音
+  python 程序/cli.py voices                                  列出存好的音色
+  python 程序/cli.py save-voice --name 讲课的我               把现在选好的一整套存成音色
+  python 程序/cli.py load-voice --name 讲课的我               换成这个音色
+  python 程序/cli.py generate --name 第一期 --file 稿子.txt [--voice 讲课的我]
+                                                            按存好的配置（或指定的音色）生成整条配音，边做边打进度条
   python 程序/cli.py report --name 第一期                     每句的听写准确率、切音、高低频问题
   python 程序/cli.py redo --name 第一期 --line L003 [--say 这句应该怎么念] [--takes 2]
                                                             （--say 只改念法，字幕不变；改动的词自动记进多音字语料库）
@@ -15,7 +20,7 @@
   python 程序/cli.py pick --name 第一期 --line L003 --take 2  换成第几遍（从 0 数）
   python 程序/cli.py relayout --name 第一期                   只按新的停顿设置重拼，不重念
   python 程序/cli.py timbre --name 第一期 [--preset 01_磁性加强]
-  python 程序/cli.py set --cpm 320 --sentence 0.5 --paragraph 1.0 --takes 3 [--roomtone on]
+  python 程序/cli.py set --cpm 320 --sentence 0.5 --paragraph 1.0 --takes 3 [--roomtone on] [--dereverb off]
                                                             （--cpm 是目标语速，每分钟多少字；会先把参考音变速再克隆）
 输出都在「输出/项目名/」：干声_整条.wav、成品_音色.wav、字幕.srt、逐句/。
 """
@@ -26,10 +31,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import core  # noqa: E402
 
 ap = argparse.ArgumentParser(description="声音克隆傻瓜包命令行")
-ap.add_argument("cmd", choices=["status", "sysinfo", "estimate", "bench", "download", "generate", "report", "redo", "pick", "relayout", "timbre", "set"])
+ap.add_argument("cmd", choices=["status", "sysinfo", "estimate", "bench", "download", "generate", "report", "redo", "pick", "relayout", "timbre", "set",
+                                "progress", "voices", "save-voice", "load-voice"])
 ap.add_argument("--name"); ap.add_argument("--file"); ap.add_argument("--text"); ap.add_argument("--line")
 ap.add_argument("--say"); ap.add_argument("--take", type=int); ap.add_argument("--takes", type=int); ap.add_argument("--preset"); ap.add_argument("--poly", action="store_true")
 ap.add_argument("--cpm", type=int); ap.add_argument("--minutes", type=float); ap.add_argument("--sentence", type=float); ap.add_argument("--paragraph", type=float); ap.add_argument("--roomtone", choices=["on", "off"])
+ap.add_argument("--voice"); ap.add_argument("--dereverb", choices=["on", "off"])
 a = ap.parse_args()
 core.load_takes()
 out = lambda x: print(json.dumps(x, ensure_ascii=False, indent=1))  # noqa: E731
@@ -44,7 +51,8 @@ def need(*keys):
 if a.cmd == "status":
     c = core.config()
     out(dict(env=[f"{e['name']}：{e['value']}{'' if e['ok'] else '（' + e['tip'] + '）'}" for e in core.env_status()],
-             recordings=sorted(core.takes), config={k: c[k] for k in ("ref", "ref2", "cpm", "timbre", "takes_per_line", "pauses")},
+             recordings=sorted(core.takes), config={k: c.get(k) for k in ("voice", "ref", "ref2", "cpm", "timbre", "takes_per_line", "pauses", "dereverb")},
+             voices=core.list_voices(),
              history=c.get("history", [])[-5:],
              ready=bool(c["ref"]) and all(e["ok"] for e in core.env_status()[3:]),
              projects=core.projects(), poly_rules=core.poly_rules()))
@@ -59,11 +67,21 @@ elif a.cmd == "bench":
     out(core.benchmark())
 elif a.cmd == "download":
     core.download_models()
+elif a.cmd == "progress":
+    out(dict(install=core.jload(core.PROGRESS_JSON, None), task=core.jload(core.TASK_FILE, None)))
+elif a.cmd == "voices":
+    out(core.list_voices())
+elif a.cmd == "save-voice":
+    need("name"); out(core.save_voice(a.name))
+elif a.cmd == "load-voice":
+    need("name"); out(core.load_voice(a.name))
 elif a.cmd == "generate":
     need("name")
     text = Path(a.file).read_text("utf-8") if a.file else a.text
     if not text:
         sys.exit("用 --file 给稿子文件，或用 --text 直接给文字")
+    if a.voice:
+        print("换成音色：", core.load_voice(a.voice)["name"])
     out(core.job_generate(a.name, text, a.takes))
 elif a.cmd == "report":
     need("name"); _, data = core.load_project(a.name)
@@ -102,4 +120,6 @@ elif a.cmd == "set":
         new["timbre"] = a.preset
     if a.cpm:
         new["cpm"] = a.cpm
+    if a.dereverb:
+        new["dereverb"] = a.dereverb == "on"
     out(core.update_settings(new))

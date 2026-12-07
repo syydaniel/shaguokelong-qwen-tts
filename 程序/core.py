@@ -26,6 +26,7 @@ CONFIG_FILE = REF / "配置.json"
 POLY_FILE = ROOT / "多音字.txt"
 # 模型下载到这个文件夹自己的「模型」里，不碰电脑上别的工具用的模型缓存；删掉整个文件夹就是卸载干净
 os.environ.setdefault("HF_HOME", str(ROOT / "模型"))
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")   # 用普通 HTTP 下载：文件边下边写，进度页能看到下了多少（xet 下完才落盘）；国内镜像也只支持这种
 sys.path.insert(0, str(HERE))
 from 音色预设 import PRESETS, FINAL, WARMTH  # noqa: E402
 
@@ -249,9 +250,29 @@ def learn_correction(orig, fixed, source=None):
 JOB = dict(kind=None, busy=False, pct=0, msg="", error=None, result=None, t=0)
 
 
+TASK_FILE = ROOT / "任务进度.json"     # 生成配音时的进度，AI 助手可以随时读它告诉用户
+
+
 def report(pct, msg):
     JOB.update(pct=round(pct), msg=msg)
     print(msg, flush=True)
+
+
+def task_progress(kind, done, total, t0, est_s, msg="", finished=False):
+    """写任务进度，并在命令行里打一行进度条：做到第几句、用了多久、大约还要多久。"""
+    used = time.time() - t0
+    left = 0 if finished else (used / done * (total - done) if done else est_s)
+    pct = 100 if finished else round(100 * done / max(1, total))
+    JOB["pct"] = pct
+    d = dict(kind=kind, done=done, total=total, pct=pct, used_s=round(used), left_s=round(left or 0), msg=msg,
+             finished=finished, updated=time.strftime("%H:%M:%S"))
+    try:
+        jsave(TASK_FILE, d)
+    except OSError:
+        pass
+    bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
+    mm = lambda x: f"{x / 60:.1f} 分钟" if x >= 60 else f"{x:.0f} 秒"  # noqa: E731
+    print(f"[{bar}] {pct:3d}%  {done}/{total} 句  已用 {mm(used)}" + ("" if finished else f" · 大约还要 {mm(left or 0)}") + (f"  {msg}" if msg else ""), flush=True)
 
 
 def start_job(kind, fn, *args):
@@ -308,19 +329,62 @@ def dir_size(p):
     return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0
 
 
+# ───────────────────────── 安装进度（给进度页和 AI 助手看）─────────────────────────
+# 安装脚本前两步（装 uv、装依赖）自己写这两个文件，第三、四步（下载两个模型）由这里写。
+# 进度页「程序/安装进度.html」每两秒读一次 安装进度.js；AI 助手读 安装进度.json。
+PROGRESS_JSON, PROGRESS_JS = HERE / "安装进度.json", HERE / "安装进度.js"
+STEPS = ["装 uv（Python 管理工具）", "建 Python 环境、装依赖", "下载千问语音模型", "下载 Whisper 听写模型"]
+STEP_SPAN = [(0, 3), (3, 20), (20, 80), (80, 100)]     # 每一步在总进度里占多少
+
+
+def install_progress(step, detail="", frac=None, eta=None, done=False, error=None):
+    old = jload(PROGRESS_JSON, {})
+    lo, hi = STEP_SPAN[step - 1]
+    d = dict(step=step, steps=STEPS, detail=detail, pct=round(hi if done else lo + (hi - lo) * (frac or 0)),
+             eta_s=None if eta is None else int(eta), done=done, error=error,
+             started=old.get("started") or time.time(), updated=time.time())
+    try:
+        jsave(PROGRESS_JSON, d)
+        PROGRESS_JS.write_text("window.P = " + json.dumps(d, ensure_ascii=False) + ";", "utf-8")
+    except OSError:
+        pass
+
+
+def repo_bytes(repo, ep):
+    """这个模型一共要下多少字节（查不到就用估计值）。"""
+    import fnmatch
+    try:
+        from huggingface_hub import HfApi
+        info = HfApi(endpoint=ep).model_info(repo, files_metadata=True)
+        pats = ASR_FILES if repo == ASR_REPO else None
+        n = sum(f.size or 0 for f in info.siblings if not pats or any(fnmatch.fnmatch(f.rfilename, q) for q in pats))
+        if n > 1e8:
+            return n
+    except Exception:
+        pass
+    return 4.3e9 if repo == TTS_REPO else 1.6e9
+
+
 def download_models():
     from huggingface_hub import snapshot_download
     ep = hf_endpoint()
     report(1, f"从 {ep} 下载模型（一共约 6 GB，只下载一次）")
     for i, repo in enumerate([TTS_REPO, ASR_REPO]):
+        step, short = 3 + i, repo.split("/")[-1]
         if model_dir(repo):
-            report(50 * (i + 1), f"{repo} 已经下好了"); continue
-        box = hub_cache() / ("models--" + repo.replace("/", "--"))
+            report(50 * (i + 1), f"{repo} 已经下好了"); install_progress(step, f"{short} 已经下好了", done=True); continue
+        home = hub_cache().parent                     # 量整个模型文件夹（新版下载会先写到 xet 暂存区，再落到 hub）
+        total, base, t0 = repo_bytes(repo, ep), dir_size(home), time.time()
         stop = threading.Event()
 
         def watch():
             while not stop.wait(3):
-                report(50 * i + 5, f"正在下载 {repo.split('/')[-1]}：已下载 {dir_size(box) / 1e9:.2f} GB")
+                got = min(total, max(0, dir_size(home) - base)); frac = min(.99, got / total)
+                rate = got / max(1, time.time() - t0)
+                eta = (total - got) / rate if rate > 1e5 else None
+                msg = f"正在下载 {short}：{got / 1e9:.2f} / {total / 1e9:.1f} GB"
+                report(50 * i + 5, msg); install_progress(step, msg, frac, eta)
+        install_progress(step, f"开始下载 {short}（约 {total / 1e9:.1f} GB）")
         threading.Thread(target=watch, daemon=True).start()
         try:
             for attempt in range(3):
@@ -328,11 +392,12 @@ def download_models():
                     snapshot_download(repo_id=repo, endpoint=ep, allow_patterns=ASR_FILES if repo == ASR_REPO else None); break
                 except Exception as e:
                     if attempt == 2:
+                        install_progress(step, "下载失败", error=f"下载 {short} 失败：网络不好时重新安装会接着下。")
                         raise RuntimeError(f"下载 {repo} 失败：{e}。网络不好时多试几次，已下载的部分会接着下。")
                     report(50 * i + 5, f"下载中断，第 {attempt + 2} 次重试…")
         finally:
             stop.set()
-        report(50 * (i + 1), f"{repo} 下载完成")
+        report(50 * (i + 1), f"{repo} 下载完成"); install_progress(step, f"{short} 下载完成", done=True)
     return {"ok": True}
 
 
@@ -753,7 +818,7 @@ def start_asr_worker():
 ROUND1_CPM = [300, 330, 360]      # 第一轮的三档
 STEP_CPM = 10                     # 第二轮「太快 / 太慢」每一步挪多少字
 
-DEFAULT_CONFIG = dict(ref=None, ref2=None, cpm=330, timbre=WARM, base=[], takes_per_line=3,
+DEFAULT_CONFIG = dict(ref=None, ref2=None, cpm=330, timbre=WARM, base=[], takes_per_line=3, dereverb=True,
                       pauses=dict(sentence=.5, paragraph=1.0, longest=.45, keep=.30, roomtone=False), history=[])
 
 
@@ -783,8 +848,11 @@ def update_settings(new):
     if new.get("timbre") in PRESETS:
         c["timbre"] = new["timbre"]
     note = None
+    if "dereverb" in new and bool(new["dereverb"]) != bool(c.get("dereverb", True)):
+        c["dereverb"] = bool(new["dereverb"])
+        note = "参考音去混响：" + ("开" if c["dereverb"] else "关") + "（参考音会重新处理）"
     if new.get("cpm"):
-        c["cpm"] = max(240, min(420, int(new["cpm"]))); note = f"语速手动改成 {c['cpm']} 字/分"
+        c["cpm"] = max(240, min(420, int(new["cpm"]))); note = (note + "；" if note else "") + f"语速手动改成 {c['cpm']} 字/分"
     return save_config(c, note)
 
 
@@ -837,8 +905,43 @@ def auto_refs(n=3):
     return out
 
 
+def dereverb(a, sr, taps=14, delay=3, iterations=4):
+    """去混响（WPE，加权预测误差）：用前面几帧预测“房间回声”那一部分，再从当前帧里减掉，字尾拖着的回声就短了。
+    只去回声，不压底噪，不改音色。参数和作者 11-03 第一次克隆时盲听选中的版本一样（48 kHz 下窗长 1024、步长 256）。"""
+    from scipy.signal import stft, istft
+    size = 1 << int(round(np.log2(sr * 1024 / 48000))); shift = size // 4
+    _, _, Y = stft(a, sr, window="hann", nperseg=size, noverlap=size - shift)
+    Y = Y.astype(np.complex64)                                  # (频点 F, 帧 T)
+    F, T = Y.shape
+    X = np.zeros((F, T, taps), np.complex64)                    # 第 k 列 = 往前数 delay+k 帧
+    for k in range(taps):
+        s = delay + k
+        if s < T:
+            X[:, s:, k] = Y[:, :T - s]
+    Z = Y
+    for _ in range(iterations):
+        lam = np.abs(Z) ** 2
+        lam = np.maximum(lam, 1e-6 * lam.mean() + 1e-12)        # 安静的帧别除以零
+        Xw = X / lam[..., None]
+        R = np.einsum("ftk,ftj->fkj", Xw, X.conj())
+        P = np.einsum("ftk,ft->fk", Xw, Y.conj())
+        R += (1e-6 * np.trace(R, axis1=1, axis2=2).real / taps)[:, None, None] * np.eye(taps, dtype=np.complex64)
+        G = np.linalg.solve(R, P[..., None])[..., 0]
+        Z = Y - np.einsum("fk,ftk->ft", G.conj(), X)
+    _, z = istft(Z, sr, window="hann", nperseg=size, noverlap=size - shift)
+    z = np.real(z[:len(a)]).astype(np.float32)
+    return np.pad(z, (0, len(a) - len(z)))
+
+
+PREP_FILE = REF / "候选" / "处理.json"       # 每条参考音做过哪些处理；处理方式变了就重做
+
+
+def prep_done(name):
+    return jload(PREP_FILE, {}).get(name) == dict(dereverb=bool(config().get("dereverb", True)))
+
+
 def prep_ref(name):
-    """录音 → 参考音：切掉头尾静音，去掉 70 Hz 以下的低频，音量拉到统一水平，存成 24 kHz 单声道。"""
+    """录音 → 参考音：切掉头尾静音，去混响（默认开），去掉 70 Hz 以下的低频，音量拉到统一水平，存成 24 kHz 单声道。"""
     dst = REF / "候选" / f"{name}.wav"
     a, sr = read_mono(source_wav(name))
     db, hop = frames_db(a, sr)
@@ -847,6 +950,9 @@ def prep_ref(name):
         a = a[max(0, on[0] * hop - int(.12 * sr)): min(len(a), (on[-1] + 1) * hop + int(.25 * sr))]
     if len(a) / sr > 21:
         raise RuntimeError(f"{name} 有 {len(a) / sr:.0f} 秒，参考音最好 6 到 15 秒。先剪短再导入。")
+    dr = bool(config().get("dereverb", True))
+    if dr:
+        a = dereverb(a, sr)
     db2, hop2 = frames_db(a, sr)
     speech = np.concatenate([a[i * hop2:(i + 1) * hop2] for i in np.where(db2 > db2.max() - 30)[0]])
     a = a * min(10 ** (-20 / 20) / (np.sqrt(np.mean(speech ** 2)) + 1e-9), 10 ** (-1 / 20) / (np.abs(a).max() + 1e-9))
@@ -854,12 +960,13 @@ def prep_ref(name):
     dst.parent.mkdir(parents=True, exist_ok=True)
     ff(tmp, dst, "highpass=f=70", sr=24000, ch=1); tmp.unlink()
     (REF / "候选" / f"{name}.txt").write_text(ref_text(name), "utf-8")
+    done = jload(PREP_FILE, {}); done[name] = dict(dereverb=dr); jsave(PREP_FILE, done)
     return dst
 
 
 def ref_files(name):
     wav, txt = REF / "候选" / f"{name}.wav", REF / "候选" / f"{name}.txt"
-    if not wav.exists() or not txt.exists():
+    if not wav.exists() or not txt.exists() or not prep_done(name):
         prep_ref(name)
     return wav, txt.read_text("utf-8").strip()
 
@@ -1225,6 +1332,60 @@ def safe_name(s):
     return s or time.strftime("配音_%m%d_%H%M")
 
 
+# ───────────────────────── 我的音色：把选好的一整套存起来，下次直接加载 ─────────────────────────
+VOICES = ROOT / "我的音色"
+VOICE_KEYS = ("ref", "ref2", "cpm", "timbre", "takes_per_line", "pauses", "dereverb", "base")
+
+
+def list_voices():
+    out = []
+    for d in sorted(VOICES.glob("*/音色.json")):
+        v = jload(d, {}); c = v.get("config", {})
+        out.append(dict(name=d.parent.name, saved=v.get("saved"), ref=c.get("ref"), cpm=c.get("cpm"),
+                        timbre=timbre_label(c["timbre"]) if c.get("timbre") in PRESETS else c.get("timbre"),
+                        current=v.get("config", {}).get("ref") == config().get("ref") and v.get("name") == config().get("voice")))
+    return out
+
+
+def save_voice(name):
+    """存成「我的音色/名字/」：配置（参考音、语速、音色、停顿、去混响）+ 处理好的参考音和它的文字、语速校准。"""
+    c = config()
+    if not c.get("ref"):
+        raise RuntimeError("还没定下参考音：先做完第一轮（最好也做第二轮）再保存")
+    name = safe_name(name)
+    d = VOICES / name; d.mkdir(parents=True, exist_ok=True)
+    refs = [r for r in {c["ref"], c.get("ref2"), *[b.get("ref") for b in c.get("base", [])]} if r]
+    cal, prep = jload(CAL_FILE, {}), jload(PREP_FILE, {})
+    for r in refs:
+        wav, _ = ref_files(r)
+        shutil.copy2(wav, d / f"{r}.wav"); shutil.copy2(wav.with_suffix(".txt"), d / f"{r}.txt")
+    jsave(d / "音色.json", dict(name=name, saved=time.strftime("%Y-%m-%d %H:%M"), refs=refs,
+                               config={k: c.get(k) for k in VOICE_KEYS},
+                               cal={r: cal[r] for r in refs if r in cal}, prep={r: prep[r] for r in refs if r in prep}))
+    c["voice"] = name; save_config(c, f"保存为音色「{name}」")
+    return dict(ok=True, name=name, path=rel(d))
+
+
+def load_voice(name):
+    """把存好的音色变成当前用的：参考音拷回「我的参考音/候选」，配置换成当时的。"""
+    d = VOICES / safe_name(name); v = jload(d / "音色.json", None)
+    if not v:
+        raise RuntimeError(f"没有叫「{name}」的音色。现有的：" + ("、".join(x["name"] for x in list_voices()) or "（还没有）"))
+    (REF / "候选").mkdir(parents=True, exist_ok=True)
+    cal, prep = jload(CAL_FILE, {}), jload(PREP_FILE, {})
+    for r in v["refs"]:
+        dst = REF / "候选" / f"{r}.wav"
+        shutil.copy2(d / f"{r}.wav", dst); shutil.copy2(d / f"{r}.txt", dst.with_suffix(".txt"))
+        mt = dst.stat().st_mtime
+        if r in v.get("cal", {}):
+            cal[r] = dict(v["cal"][r], mtime=mt)
+        prep[r] = v.get("prep", {}).get(r, dict(dereverb=bool(v["config"].get("dereverb", True))))
+    jsave(CAL_FILE, cal); jsave(PREP_FILE, prep)
+    c = config(); c.update({k: val for k, val in v["config"].items() if val is not None}); c["voice"] = v["name"]
+    save_config(c, f"加载音色「{v['name']}」")
+    return dict(ok=True, name=v["name"], config={k: c.get(k) for k in VOICE_KEYS if k != "base"})
+
+
 def split_text(text, pauses):
     """按段落和句号、问号、感叹号分句；太短的并到下一句，太长的在逗号处再切。"""
     lines = []
@@ -1358,13 +1519,17 @@ def job_generate(name, text, n=None):
     data = dict(name=d.name, created=time.strftime("%Y-%m-%d %H:%M"), ref=c["ref"], cpm=c["cpm"], tempo=tempo_for(c["ref"], c["cpm"]),
                 timbre=c["timbre"], pauses=c["pauses"], takes_per_line=n, lines=lines)
     (d / "稿子.txt").write_text(text, "utf-8"); jsave(d / "项目.json", data)
-    rules = poly_rules()
+    rules = poly_rules(); t0 = time.time()
+    est_s = estimate(chars=sum(count_chars(L["text"]) for L in lines), takes=n)["est_min"] * 60 + (20 if _tts is None else 0)   # 第一次还要加载模型
+    task_progress("generate", 0, len(lines), t0, est_s, f"开始生成「{d.name}」，大约要 {est_s / 60:.1f} 分钟")
     for i, L in enumerate(lines):
-        JOB["pct"] = 100 * i / len(lines)
         gen_line(d, L, n, c, f"第 {i + 1}/{len(lines)} 句", rules)
         jsave(d / "项目.json", data)
+        task_progress("generate", i + 1, len(lines), t0, est_s)
     assemble(d, data)
-    return summary(data)
+    out = summary(data)
+    task_progress("generate", len(lines), len(lines), t0, est_s, "整条拼好了", finished=True)
+    return out
 
 
 def load_project(name):
