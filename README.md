@@ -1,4 +1,4 @@
-# 声音克隆傻瓜包
+# 优化克隆工作流 · 千问TTS（声音克隆傻瓜包）
 
 用你自己的声音给视频配音。克隆用阿里开源的千问 Qwen3-TTS（1.7B），听写核对用 Whisper，**全部在你自己的 Mac 上跑**，录音不上传，不用付费接口。
 
@@ -12,7 +12,7 @@
 ## 拿到工具包
 
 - **直接下载**：点这个页面右上角绿色的「Code → Download ZIP」，解压到一个新文件夹。
-- **用 git**：`git clone https://github.com/syydaniel/voice-clone-kit.git`
+- **用 git**：`git clone https://github.com/syydaniel/shaguokelong-qwen-tts.git`
 - **让 AI 帮你**：把这个仓库地址发给 Claude Code、Codex 这类 AI 助手，说「帮我拉下来装好」。
 
 ## 三步开始
