@@ -55,7 +55,7 @@ if a.cmd == "status":
              voices=core.list_voices(),
              history=c.get("history", [])[-5:],
              ready=bool(c["ref"]) and all(e["ok"] for e in core.env_status()[3:]),
-             projects=core.projects(), poly_rules=core.poly_rules()))
+             projects=core.projects(), poly_rules=core.user_poly_rules(), builtin_poly_count=len(core.read_poly(core.POLY_BUILTIN_FILE))))
     if not c["ref"]:
         print("\n还没定下参考音：请用户双击「2_打开.command」，在网页里录音，做完第一轮（12 条）和第二轮盲选。")
 elif a.cmd == "sysinfo":

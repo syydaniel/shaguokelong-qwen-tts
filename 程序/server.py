@@ -24,7 +24,7 @@ def state():
                 auto=core.auto_refs(), config=core.config(), projects=core.projects(),
                 presets={k: dict(v, short=core.timbre_label(k)) for k, v in core.PRESETS.items()},
                 job=JOB, poly=core.POLY_FILE.read_text("utf-8") if core.POLY_FILE.exists() else core.POLY_DEFAULT,
-                builtin_poly=[x[2] for x in core.BUILTIN_POLY], rounds=core.round_state(), repeats=core.REPEATS,
+                builtin_poly=[x[2] for x in core.BUILTIN_POLY] + [f"程序/多音字_内置.txt 里的 {len(core.read_poly(core.POLY_BUILTIN_FILE))} 条（结构助词「地」念 de、空调、主角这类；你在下面写的优先，写「原词 = 原词」可以关掉某一条）"], rounds=core.round_state(), repeats=core.REPEATS,
                 system=core.system_info(), estimate=core.estimate(minutes=1), voices=core.list_voices())
 
 
@@ -71,6 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/project":
                 d, data = core.load_project(q.get("name", [""])[0])
                 data["finals_files"] = {k: core.rel(d / f"成品_{k}.wav") for k in data.get("finals", {}) if (d / f"成品_{k}.wav").exists()}
+                data["finals_denoised"] = {k: core.rel(d / f"成品_{k}_降噪.wav") for k in data.get("finals", {}) if (d / f"成品_{k}_降噪.wav").exists()}
                 data["has_dry"] = (d / "干声_整条.wav").exists()
                 data["poly_affected"] = core.poly_affected(d.name)
                 data["previews"] = [k for k in core.PRESETS if (d / "_音色试听" / f"{k}.wav").exists()]

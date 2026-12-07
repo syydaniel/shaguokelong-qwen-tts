@@ -743,7 +743,8 @@ function vTim(v){
   <button class="b p" id="prev">做 ${Object.keys(S.presets).length} 种试听（每种前 25 秒）</button>${proj ? '<button class="b s" id="open">打开文件夹</button>' : ''}</div></div>`;
   html += `<div class="presets">${Object.entries(S.presets).map(([k, p]) => `<div class="card ${k === c.timbre ? 'best' : ''}"><div class="row"><b>${esc(p.label)}</b>${k === c.timbre ? '<span class="chip ok">盲选选中的</span>' : ''}</div>
     <div class="sub">${esc(p.desc)}</div>${proj && (proj.previews || []).includes(k) ? au('输出/' + proj.name + '/_音色试听/' + k + '.wav', proj.version + '-' + (lastJob ? lastJob.t : '')) : ''}
-    <div class="row"><button class="b s apply" data-k="${k}">套到整条</button>${proj && proj.finals_files && proj.finals_files[k] ? `${au(proj.finals_files[k])}${(proj.finals || {})[k] !== proj.version ? '<span class="chip warn">干声改过，重新套用</span>' : ''}` : ''}</div></div>`).join('')}</div>`;
+    <div class="row"><button class="b s apply" data-k="${k}">套到整条</button>${proj && proj.finals_files && proj.finals_files[k] ? `${au(proj.finals_files[k])}${(proj.finals || {})[k] !== proj.version ? '<span class="chip warn">干声改过，重新套用</span>' : ''}` : ''}</div>
+    ${proj && proj.finals_denoised && proj.finals_denoised[k] ? `<div class="row"><span class="sub">降噪版（底噪大时用）</span>${au(proj.finals_denoised[k])}</div>` : ''}</div>`).join('')}</div>`;
   v.innerHTML = html;
   $('#psel').onchange = e => { projName = e.target.value; localStorage.setItem('kit-proj', projName); loadProject(); };
   $('#prev').onclick = () => runJob('/api/timbre_preview', {name:projName});

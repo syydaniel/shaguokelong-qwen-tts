@@ -23,7 +23,8 @@ ROOT = HERE.parent
 REC, REF, OUT = ROOT / "我的录音", ROOT / "我的参考音", ROOT / "输出"
 SCRIPTS_FILE = HERE / "录音文案.json"
 CONFIG_FILE = REF / "配置.json"
-POLY_FILE = ROOT / "多音字.txt"
+POLY_FILE = ROOT / "多音字.txt"               # 用户自己的纠正（不进仓库）
+POLY_BUILTIN_FILE = HERE / "多音字_内置.txt"   # 跟着傻瓜包发布的语料库
 # 模型下载到这个文件夹自己的「模型」里，不碰电脑上别的工具用的模型缓存；删掉整个文件夹就是卸载干净
 os.environ.setdefault("HF_HOME", str(ROOT / "模型"))
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")   # 用普通 HTTP 下载：文件边下边写，进度页能看到下了多少（xet 下完才落盘）；国内镜像也只支持这种
@@ -184,7 +185,9 @@ ZHANG = {"增长": "增涨", "成长": "成涨", "生长": "生涨", "长大": "
 POLY_DEFAULT = """# 多音字语料库：模型容易读错的词，换成读音唯一的同音字再念。字幕还是用原来的字。
 # 一行一条，格式：原词 = 换成的写法。# 开头的行不生效。
 # 你在网页上「纠正念法」时，纠正会自动记到最下面，下次遇到同样的词直接用。
-# 内置规则（不用写）：量词「行」念 háng（一行代码、这一行）；增长、成长、长大、校长这类「长」念 zhǎng；数字读法。
+# 内置规则（不用写）：量词「行」念 háng（一行代码、这一行）；增长、成长、长大、校长这类「长」念 zhǎng；数字读法；
+# 还有「程序/多音字_内置.txt」里的 666 条（结构助词「地」念 de，比如 慢慢地、认真地；常用多音字，比如 空调、主角）。
+# 这里写的优先于内置的：同一个词写了不同的写法，用这里的；写「原词 = 原词」就是关掉内置的那一条。
 # 例子（去掉前面的 # 就生效）：
 # 数十句 = 树十句
 # 重新 = 虫新
@@ -193,17 +196,30 @@ POLY_DEFAULT = """# 多音字语料库：模型容易读错的词，换成读音
 """
 
 
-def poly_rules():
+def read_poly(path):
+    """读一个语料库文件：{原词: 换成的写法}。# 开头的行不生效；「原词 = 原词」也照样读进来（用来关掉内置的那一条）。"""
+    rules = {}
+    if path.exists():
+        for ln in path.read_text("utf-8").splitlines():
+            ln = ln.strip()
+            if ln and not ln.startswith("#") and re.search(r"[=＝]", ln):
+                a, b = [x.strip() for x in re.split(r"[=＝]", ln, maxsplit=1)]
+                if a and b:
+                    rules[a] = b
+    return rules
+
+
+def user_poly_rules():
+    """用户自己的语料库（根目录的 多音字.txt），没有就建一个。"""
     if not POLY_FILE.exists():
         POLY_FILE.write_text(POLY_DEFAULT, "utf-8")
-    rules = []
-    for ln in POLY_FILE.read_text("utf-8").splitlines():
-        ln = ln.strip()
-        if ln and not ln.startswith("#") and re.search(r"[=＝]", ln):
-            a, b = [x.strip() for x in re.split(r"[=＝]", ln, maxsplit=1)]
-            if a and b and a != b:
-                rules.append((a, b))
-    return sorted(rules, key=lambda r: -len(r[0]))
+    return read_poly(POLY_FILE)
+
+
+def poly_rules():
+    """内置语料库 + 用户的语料库，同一个词以用户的为准；长词先替换。"""
+    rules = {**read_poly(POLY_BUILTIN_FILE), **user_poly_rules()}
+    return sorted(((a, b) for a, b in rules.items() if a != b), key=lambda r: -len(r[0]))
 
 
 def say_text(text, rules=None):
@@ -238,8 +254,8 @@ def learn_correction(orig, fixed, source=None):
         if a and b and a != b and not re.search(r"[，。！？,.!?\s]", a) and (source is None or a in source):
             learned.append((a, b))
     if learned:
-        have = {r[0] for r in poly_rules()}
-        new = [f"{a} = {b}" for a, b in learned if a not in have]
+        have = user_poly_rules()      # 只看用户自己的：和内置的写法不一样时，记下来就能盖过内置的
+        new = [f"{a} = {b}" for a, b in learned if have.get(a) != b]
         if new:
             txt = POLY_FILE.read_text("utf-8") if POLY_FILE.exists() else POLY_DEFAULT
             POLY_FILE.write_text(txt.rstrip("\n") + "\n" + "\n".join(new) + "\n", "utf-8")
@@ -1674,9 +1690,18 @@ def job_timbre_preview(name):
     return dict(items=out)
 
 
+# 降噪：录音环境吵（风扇、电流声、空调）时，克隆出来的声音会把底噪也学进去。
+# 先切掉 70 Hz 以下的嗡嗡声，再用 FFT 降噪跟踪底噪、压下去 12 dB 左右。只去噪，不改音色和音高。
+DENOISE = "highpass=f=70,afftdn=nr=12:nf=-42:tn=1"
+
+
 def job_timbre_apply(name, key=None):
-    d, data = load_project(name); key = key or config()["timbre"]
+    """出两版成品：成品_<音色>.wav（套音色）和 成品_<音色>_降噪.wav（先降噪再套同一个音色），哪版好用就用哪版。"""
+    d, data = load_project(name); key = key or config()["timbre"]; src = d / "干声_整条.wav"
     report(10, f"把「{PRESETS[key]['label']}」套到整条配音上")
-    f = d / f"成品_{key}.wav"; render_timbre(d / "干声_整条.wav", f, key)
+    f = d / f"成品_{key}.wav"; render_timbre(src, f, key)
+    report(55, "再做一版降噪的")
+    clean = d / "干声_降噪.wav"; ff(src, clean, DENOISE)
+    f2 = d / f"成品_{key}_降噪.wav"; render_timbre(clean, f2, key)
     data.setdefault("finals", {})[key] = data.get("version", 0); jsave(d / "项目.json", data)
-    return dict(file=rel(f))
+    return dict(file=rel(f), denoised=rel(f2))
