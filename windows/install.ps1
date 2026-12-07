@@ -20,7 +20,27 @@ function Progress($step, $pct, $detail, $done = $false, $err = $null, $finished 
   [IO.File]::WriteAllText((Join-Path $Kit "程序\安装进度.json"), $j, $enc)
   [IO.File]::WriteAllText((Join-Path $Kit "程序\安装进度.js"), "window.P = $j;", $enc)
 }
-function Fail($msg, $step = 1) { Progress $step 0 "没装完" $false $msg; Write-Host ""; Write-Host $msg -ForegroundColor Red; Pause-Here; exit 1 }
+# 装 PyTorch 那几分钟没有别的输出：后台每 3 秒量一次 uv 缓存长了多少，写成「已下载 x GB」
+function Start-SizeWatch($dir, $label, $p0, $p1, $expect) {
+  Start-Job -ArgumentList $Kit, $dir, $label, $p0, $p1, $expect, $T0s -ScriptBlock {
+    param($Kit, $dir, $label, $p0, $p1, $expect, $T0s)
+    function Size($d) { $n = 0; try { foreach ($f in [IO.Directory]::EnumerateFiles($d, "*", [IO.SearchOption]::AllDirectories)) { try { $n += ([IO.FileInfo]$f).Length } catch {} } } catch {}; $n }
+    $enc = New-Object Text.UTF8Encoding $false; $base = Size $dir; $best = 0
+    while ($true) {
+      Start-Sleep -Seconds 3
+      $best = [math]::Max($best, (Size $dir) - $base); $gb = [math]::Round($best / 1GB, 1)
+      $pct = $p0 + [math]::Floor(($p1 - $p0) * [math]::Min(1, $best / $expect))
+      $o = [ordered]@{ step = 2; steps = @("装 uv（Python 管理工具）", "建 Python 环境、装 PyTorch 和依赖", "下载千问语音模型", "下载 Whisper 听写模型");
+        detail = "$label：已下载 $gb GB"; pct = $pct; eta_s = $null; done = $false; error = $null; finished = $false;
+        started = $T0s; updated = [DateTimeOffset]::Now.ToUnixTimeSeconds() }
+      $j = $o | ConvertTo-Json -Compress
+      [IO.File]::WriteAllText((Join-Path $Kit "程序\安装进度.json"), $j, $enc)
+      [IO.File]::WriteAllText((Join-Path $Kit "程序\安装进度.js"), "window.P = $j;", $enc)
+    }
+  }
+}
+function Stop-SizeWatch($job) { if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue } }
+function Fail($msg, $step = 1) { Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue; Progress $step 0 "没装完" $false $msg; Write-Host ""; Write-Host $msg -ForegroundColor Red; Pause-Here; exit 1 }
 Remove-Item (Join-Path $Kit "程序\安装进度.*") -Include *.json,*.js -ErrorAction SilentlyContinue
 Progress 1 0 "正在检查这台电脑"
 Start-Process (Join-Path $Kit "程序\安装进度.html") -ErrorAction SilentlyContinue
@@ -54,6 +74,8 @@ if (-not (Test-Path $Py)) {
 # RTX 50 系列（Blackwell）要 CUDA 12.8 版的 PyTorch；其他显卡用 12.6 版，对老一点的驱动更友好
 $cu = if ($gpu -match "RTX 50|RTX PRO|B100|B200") { "cu128" } else { "cu126" }
 Write-Host "[2/4] 装 PyTorch（$cu，约 3 GB）和其余依赖 …"; Progress 2 6 "正在装 PyTorch（$cu，约 3 GB）和其余依赖，要几分钟"
+$UvCache = (uv cache dir).Trim()
+$watch = Start-SizeWatch $UvCache "正在下载 PyTorch（$cu）和其余依赖，下载约 3 GB、解压后更大" 6 19 4.5GB
 uv pip install --python $Py torch torchaudio --index-url "https://download.pytorch.org/whl/$cu"
 if ($LASTEXITCODE -ne 0) {
   Write-Host "PyTorch 官方源连不上，换阿里云镜像 …"
@@ -65,6 +87,7 @@ if ($LASTEXITCODE -ne 0) {
   uv pip install --python $Py -r "程序\requirements_windows.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple
   if ($LASTEXITCODE -ne 0) { Fail "依赖装不上：检查网络后重新双击。" 2 }
 }
+Stop-SizeWatch $watch
 & $Py -c "import torch,sys; ok=torch.cuda.is_available(); print('PyTorch', torch.__version__, '· CUDA', torch.version.cuda, '· 显卡可用' if ok else '· 显卡不可用'); sys.exit(0 if ok else 1)"
 if ($LASTEXITCODE -ne 0) { Fail "PyTorch 用不了显卡：先把 NVIDIA 驱动更新到最新，再重新双击。" 2 }
 Progress 2 20 "PyTorch 和依赖装好了，显卡可用" $true

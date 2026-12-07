@@ -50,7 +50,8 @@ function draw() {
   const P = window.P; if (!P) return;
   document.getElementById("fill").style.width = P.pct + "%";
   document.getElementById("pct").textContent = P.pct + "%";
-  const used = (P.updated - P.started);
+  const end = (P.finished || P.error) ? P.updated : Math.max(P.updated, Date.now() / 1000);
+  const used = end - P.started;
   document.getElementById("time").textContent = "已用 " + mins(used) + (P.eta_s ? " · 大约还要 " + mins(P.eta_s) : "");
   document.getElementById("steps").innerHTML = P.steps.map((t, i) => {
     const n = i + 1, st = n < P.step || (n === P.step && P.done) ? "done" : n === P.step ? "now" : "";
@@ -64,6 +65,7 @@ function draw() {
   }
   if (P.error) { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = P.error; }
 }
+setInterval(() => { if (window.P && !window.P.finished && !window.P.error) draw(); }, 1000);
 load(); setInterval(() => { if (!(window.P && (window.P.finished || window.P.error))) load(); }, 2000);
 </script>
 </body>
