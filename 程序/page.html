@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>声音克隆傻瓜包</title>
+<style>
+:root{
+  --bg:#f5f5f2;--card:#fff;--ink:#1b1c1e;--muted:#6b6d72;--line:#e2e2de;--soft:#f0f0ec;
+  --rec:#d92d20;--ok:#12805c;--warn:#b25e09;--accent:#1b1c1e;--on-accent:#fff;
+  --ok-bg:#e7f5ef;--warn-bg:#fdf1e1;--rec-bg:#fdeceb;--bar:#c9cac6;--sel:#2f5bd3;--sel-bg:#e9efff;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#141517;--card:#1e1f22;--ink:#f0f0ee;--muted:#a0a2a7;--line:#303236;--soft:#26272a;
+  --rec:#f97066;--ok:#4cc38a;--warn:#f0a94b;--accent:#f0f0ee;--on-accent:#141517;
+  --ok-bg:#16302a;--warn-bg:#33270f;--rec-bg:#3a1a18;--bar:#4a4c50;--sel:#8aa8ff;--sel-bg:#1f2a47;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif}
+.app{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+nav{border-right:1px solid var(--line);padding:22px 14px;position:sticky;top:0;height:100vh;overflow:auto;background:var(--card)}
+nav h1{font-size:17px;margin:0 6px 4px;font-weight:700}
+nav .tag{font-size:12px;color:var(--muted);margin:0 6px 18px}
+nav button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:10px;font:inherit;color:var(--ink);cursor:pointer}
+nav button:hover{background:var(--soft)}
+nav button.on{background:var(--sel-bg);color:var(--sel);font-weight:600}
+nav .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;border:1px solid var(--line);flex:none;background:var(--card);color:var(--muted)}
+nav .done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+main{padding:22px 28px 60px;max-width:1000px;width:100%;display:grid;gap:14px;align-content:start}
+.jobbar{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:grid;gap:6px;font-size:14px}
+.jobbar .track{height:5px;border-radius:3px;background:rgba(127,127,127,.35);overflow:hidden}
+.jobbar .fill{height:100%;background:var(--bg);width:0;transition:width .4s}
+.jobbar.err{background:var(--rec-bg);color:var(--rec)}
+h2{font-size:21px;margin:4px 0 0}
+.lead{color:var(--muted);margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px}
+.card h3{font-size:15px;margin:0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sub{color:var(--muted);font-size:13px}
+button.b{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 13px;cursor:pointer}
+button.b:hover:not(:disabled){border-color:var(--muted)}
+button.b:disabled{opacity:.45;cursor:default}
+button.b.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+button.b.s{padding:3px 9px;font-size:13px;border-radius:8px}
+button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.chip{display:inline-block;font-size:12.5px;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.bad{background:var(--rec-bg);color:var(--rec)}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px}
+th{font-size:12.5px;color:var(--muted);font-weight:500}
+audio{height:32px;max-width:100%}
+input[type=text],input[type=number],textarea,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
+textarea{width:100%;min-height:150px;resize:vertical}
+input[type=number]{width:80px}
+.err{color:var(--rec);font-size:14px}
+/* 录音 */
+.meter{display:flex;gap:12px;align-items:center}
+canvas{flex:1;min-width:0;height:42px;width:100%;display:block}
+.peak{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted);min-width:92px;text-align:right}
+.script{font-size:clamp(20px,2.6vw,27px);line-height:1.7;font-weight:500;margin:0}
+.cue{min-height:28px;font-size:16px;font-weight:600;display:flex;align-items:center;gap:10px}
+.cue.lead{color:var(--muted)}.cue.go{color:var(--rec)}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--rec);animation:p 1s infinite}
+@keyframes p{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+#rec{min-width:160px;padding:11px 18px;font-size:16px}
+#rec.on{background:var(--rec);border-color:var(--rec);color:#fff}
+.grid{display:grid;grid-template-columns:auto repeat(5,1fr);gap:7px;align-items:center}
+.grid .rh{font-size:13px;color:var(--muted);padding-right:6px;white-space:nowrap}
+.cell{padding:8px 4px;text-align:center;font-variant-numeric:tabular-nums}
+.cell.cur{border-color:var(--sel)!important;box-shadow:0 0 0 1px var(--sel)}
+.cell.done{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.cell.warned{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.diff mark{background:var(--warn-bg);color:var(--warn);padding:0 3px;border-radius:4px}
+/* 盲听 */
+.blind{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.bitem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
+.bitem b{font-size:16px}
+.stars{display:flex;gap:4px}
+.stars button{border:1px solid var(--line);background:var(--card);border-radius:8px;width:34px;height:30px;cursor:pointer;font:inherit;color:var(--muted)}
+.stars button.on{background:var(--sel);border-color:var(--sel);color:#fff}
+.best{outline:2px solid var(--ok)}
+.takes{display:flex;gap:6px;flex-wrap:wrap}
+.take{font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:2px 8px;cursor:pointer;background:var(--card);color:var(--ink)}
+.take.on{border-color:var(--sel);background:var(--sel-bg);color:var(--sel);font-weight:600}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+/* 新版 */
+.navcfg{margin:18px 6px 0;padding:10px;border-radius:10px;background:var(--soft);font-size:12.5px;color:var(--muted);line-height:1.6}
+.navcfg b{color:var(--ink)}
+.card.soft{background:var(--soft)}
+#grid{display:grid;gap:12px}
+.rg{display:grid;grid-template-columns:70px 1fr;gap:10px;align-items:start}
+.rg .rh{font-size:13px;color:var(--muted);padding-top:8px}
+.rg .items{display:flex;flex-wrap:wrap;gap:8px}
+.it{display:grid;gap:3px;border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.reps{display:flex;gap:5px}
+.cell{padding:5px 9px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.bitem.liked{outline:2px solid var(--sel);background:var(--sel-bg)}
+.chipb.on{background:var(--sel);border-color:var(--sel);color:#fff}
+[hidden]{display:none!important}
+@media (max-width:760px){.app{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:16px}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav>
+  <h1>声音克隆傻瓜包</h1>
+  <div class="tag">千问 Qwen3-TTS · 全部在本机</div>
+  <div id="steps"></div>
+</nav>
+<main>
+  <div class="jobbar" id="jobbar" hidden><div id="jobmsg"></div><div class="track"><div class="fill" id="jobfill"></div></div></div>
+  <div id="view"></div>
+</main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const au = (p, v) => `<audio controls preload="none" src="/audio?p=${encodeURIComponent(p)}&v=${v || Date.now()}"></audio>`;
+const GROUPS = {N:'底噪', P:'严肃稿', S:'口语稿', F:'自由发挥', U:'导入的录音'};
+const STEPS = [['env', '准备环境'], ['rec', '录音'], ['r1', '第一轮：12 条盲选'], ['r2', '第二轮：按感觉微调'], ['gen', '生成配音'], ['tim', '音色后期']];
+let S = null, step = localStorage.getItem('kit-step') || 'env', proj = null, projName = localStorage.getItem('kit-proj') || '';
+let likes = [], lastJob = null;
+if (!STEPS.some(s => s[0] === step)) step = 'env';
+
+async function api(path, body, method){
+  const r = await fetch(path, body === undefined ? {} : {method: method || 'POST', headers:{'X-Kit':'1','Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.status);
+  return j;
+}
+function toast(e){ alert(e.message || e); }
+async function refresh(){ S = await api('/api/state'); renderNav(); render(); }
+const tlabel = k => (S.presets[k] || {}).short || k;
+const gname = n => GROUPS[n[0]] || '';
+
+function doneMap(){
+  const c = S.config, t = S.takes, R = S.rounds;
+  return {
+    env: S.env.slice(3).every(e => e.ok),
+    rec: Object.keys(t).filter(k => 'PSFU'.includes(k[0])).length >= 6,
+    r1: !!(R.r1 && R.r1.chosen), r2: !!(R.r2 && R.r2.chosen),
+    gen: S.projects.length > 0, tim: false };
+}
+function renderNav(){
+  const d = doneMap();
+  $('#steps').innerHTML = STEPS.map(([k, name], i) =>
+    `<button class="${k === step ? 'on' : ''} ${d[k] ? 'done' : ''}" data-step="${k}"><span class="n">${d[k] ? '✓' : i + 1}</span>${name}</button>`).join('')
+    + (S.config.ref ? `<div class="navcfg">现在的基准<br><b>${esc(S.config.ref)}</b> · ${S.config.cpm} 字/分 · ${esc(tlabel(S.config.timbre))}</div>` : '');
+  $$('#steps button').forEach(b => b.onclick = () => go(b.dataset.step));
+}
+function go(k){ step = k; localStorage.setItem('kit-step', k); renderNav(); render(); scrollTo(0, 0); }
+
+// ───────── 后台任务进度 ─────────
+async function pollJob(){
+  try {
+    const j = await api('/api/job');
+    const bar = $('#jobbar');
+    if (j.busy){
+      bar.hidden = false; bar.classList.remove('err');
+      $('#jobmsg').textContent = j.msg; $('#jobfill').style.width = Math.max(3, j.pct) + '%';
+    } else if (lastJob && lastJob.busy){
+      if (j.error){ bar.hidden = false; bar.classList.add('err'); $('#jobmsg').textContent = '出错了：' + j.error; $('#jobfill').style.width = '0'; }
+      else if (j.kind === 'redo' && j.result && (j.result.learned || []).length){
+        bar.hidden = false; bar.classList.remove('err');
+        $('#jobmsg').textContent = '已重念，并记进多音字语料库：' + j.result.learned.map(x => x[0] + ' → ' + x[1]).join('、') + '。下次遇到会直接这样念。';
+        $('#jobfill').style.width = '100%'; setTimeout(() => { if (!busy()) bar.hidden = true; }, 8000);
+      }
+      else bar.hidden = true;
+      await refresh();
+      if (step === 'gen' || step === 'tim') await loadProject();
+    }
+    lastJob = j;
+  } catch {}
+  setTimeout(pollJob, lastJob && lastJob.busy ? 700 : 2000);
+}
+function busy(){ return lastJob && lastJob.busy; }
+async function runJob(path, body){
+  try { await api(path, body); lastJob = {busy:true}; $('#jobbar').hidden = false; $('#jobbar').classList.remove('err'); $('#jobmsg').textContent = '开始…'; $('#jobfill').style.width = '3%'; }
+  catch (e){ toast(e); }
+}
+
+function render(){
+  ({env: vEnv, rec: vRec, r1: vR1, r2: vR2, gen: vGen, tim: vTim})[step]($('#view'));
+}
+function next(k, label){ return `<div class="row"><button class="b p" onclick="go('${k}')">${label} →</button></div>`; }
+
+// ───────── 1 准备环境 ─────────
+function vEnv(v){
+  const ok = S.env.every(e => e.ok || e.warn);
+  v.innerHTML = `<h2>1 · 准备环境</h2>
+  <p class="lead">整套东西都在你自己的 Mac 上跑：克隆用阿里开源的千问 Qwen3-TTS（1.7B），听写核对用 Whisper。第一次要下载约 6 GB 的模型，以后不用再下。录音和生成的声音都留在这个文件夹里，不上传。</p>
+  <div class="card"><table><tr><th>项目</th><th>情况</th><th></th></tr>
+  ${S.env.map(e => `<tr><td>${esc(e.name)}</td><td><span class="chip ${e.ok ? 'ok' : e.warn ? 'warn' : 'bad'}">${esc(e.value)}</span></td><td class="sub">${e.ok ? '' : esc(e.tip)}</td></tr>`).join('')}
+  </table>
+  <div class="sub">${esc(S.system.os)} · ${esc(S.system.gpu)} · ${S.system.ram_gb} GB 内存　→　${esc(S.system.verdict)}。配 1 分钟成品配音（每句念 ${S.config.takes_per_line} 遍再挑）大约要 <b>${S.estimate.est_min} 分钟</b>（${esc(S.estimate.source)}）。</div>
+  <div class="row"><button class="b p" id="dl" ${S.env[4].ok && S.env[5].ok ? 'disabled' : ''}>下载模型</button>
+  <span class="sub">连不上 huggingface.co 时会自动换国内镜像 hf-mirror.com。中途断了再点一次，会接着下。</span></div></div>
+  ${ok ? next('rec', '下一步：录音') : ''}`;
+  $('#dl').onclick = () => runJob('/api/download', {});
+}
+
+// ───────── 2 录音 ─────────
+const WORKLET = `class Tap extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c[0])this.port.postMessage(c[0].slice(0));return true}}registerProcessor('tap',Tap)`;
+const LEAD_MS = 1000, TAIL_MS = 350, BLOCK = 2400;
+let ctx = null, stream = null, source = null, tap = null, phase = 'off', chunks = [], startAt = 0, leadTimer = null, tickTimer = null;
+let levels = [], blockPeak = 0, blockN = 0, holdPeak = -120, cur = 'N1', autoStop = null;
+const player = new Audio();
+
+function recNames(){
+  const sc = S.scripts, out = ['N1'];
+  ['P','S'].forEach(g => (sc[GROUPS[g]].items || []).forEach((_, i) => { for (let r = 1; r <= S.repeats; r++) out.push(`${g}${i + 1}_${r}`); }));
+  (sc['自由发挥'].items || []).forEach((_, i) => out.push('F' + (i + 1)));
+  return out;
+}
+function parseName(n){ const m = n.match(/^([PSF])(\d+)(?:_(\d))?$/); return m ? {g:m[1], k:+m[2] - 1, r:m[3] ? +m[3] : 0} : null; }
+function itemOf(n){
+  const sc = S.scripts;
+  if (n === 'N1') return {group:'底噪', hint: sc['底噪'].hint, text:'（保持安静，什么都别说。5 秒后自动停）', title:'环境底噪'};
+  const p = parseName(n), g = GROUPS[p.g];
+  return {group: g, hint: sc[g].hint, text: sc[g].items[p.k], free: p.g === 'F',
+          title: p.g === 'F' ? `自由发挥 · 第 ${p.k + 1} 题（回答这个问题，不看稿）` : `${g} · 第 ${p.k + 1} 条 · 第 ${p.r} 遍`};
+}
+
+function vRec(v){
+  const names = recNames();
+  if (!names.includes(cur)) cur = 'N1';
+  const count = names.filter(n => S.takes[n]).length;
+  v.innerHTML = `<h2>2 · 录音</h2>
+  <p class="lead">先录 5 秒环境底噪；再照着念严肃稿、口语稿各 5 条，每条念 ${S.repeats} 遍（同一句多念几遍，后面能挑出状态最好的一遍）；最后是自由发挥 5 题，不看稿，回答问题。每录完一条，会自动听写一遍，看你有没有念错。不用全录完，严肃、口语各录两三条就能往下走；录得越全，挑得越准。</p>
+  <div class="card">
+    <div class="row"><button class="b p" id="enable">开启麦克风</button><select id="device" hidden></select><span class="sub" id="prog">${count} / ${names.length} 已录</span></div>
+    <div class="meter" id="meterRow" hidden><canvas id="meter"></canvas><div class="peak" id="peak">峰值 —</div></div>
+    <div class="sub" id="meterHint" hidden>念的时候，峰值保持在 −18 到 −6 dB 最好。手机或耳机麦克风离嘴 20 厘米左右，稍微偏一点，别对着喷气。</div>
+    <div class="err" id="micErr" hidden></div>
+  </div>
+  <div class="card">
+    <div class="row"><b id="tagName"></b><button class="b s" id="edit">改这条文案</button></div>
+    <div class="sub" id="tagHint"></div>
+    <p class="script" id="script"></p>
+    <div class="cue" id="cue"></div>
+    <div class="row">
+      <button class="b p" id="rec" disabled>开始录音</button>
+      <button class="b" id="play" disabled>听一遍（P）</button>
+      <button class="b" id="nextb">下一条（N）</button>
+      <span class="sub">空格 = 开始 / 结束</span>
+    </div>
+    <div id="result" class="row"></div>
+    <div id="diff" class="diff sub"></div>
+  </div>
+  <div class="card"><div id="grid"></div></div>
+  <div class="card"><h3>已经有一段录音？直接导入</h3>
+    <p class="sub" style="margin:0">一段 6 到 15 秒、只有你一个人说话、没有背景音乐的录音（wav、m4a、mp3 都行）。导入后自动听写出文字，也会参加第一轮。</p>
+    <div class="row"><input type="file" id="imp" accept="audio/*"><span class="sub" id="impMsg"></span></div>
+    ${Object.keys(S.takes).filter(n => n[0] === 'U').map(n => `<div class="row"><b>${n}</b>${au('我的录音/' + n + '.wav', S.takes[n].stamp)}<span class="sub">${esc(S.takes[n].filename)} · ${S.takes[n].duration} 秒</span></div>`).join('')}
+  </div>
+  ${count >= 6 ? next('r1', '下一步：第一轮 12 条盲选') : ''}`;
+  $('#enable').onclick = () => startMic();
+  $('#device').onchange = e => startMic(e.target.value);
+  $('#rec').onclick = e => { e.currentTarget.blur(); (phase === 'lead' || phase === 'rec') ? stopRec() : startRec(); };
+  $('#play').onclick = playTake; $('#nextb').onclick = nextTake;
+  $('#edit').onclick = editScript;
+  $('#imp').onchange = importFile;
+  if (stream){ $('#enable').hidden = true; ['#device','#meterRow','#meterHint'].forEach(s => $(s).hidden = false); listDevices(); resizeMeter(); }
+  renderRec();
+}
+
+async function editScript(){
+  if (cur === 'N1') return;
+  const p = parseName(cur), g = GROUPS[p.g], sc = JSON.parse(JSON.stringify(S.scripts));
+  const t = prompt(`改「${g}」第 ${p.k + 1} 条（已经录过的不受影响，重录才用新文案）`, sc[g].items[p.k]);
+  if (t === null || !t.trim()) return;
+  sc[g].items[p.k] = t.trim();
+  try { await api('/api/scripts', sc); await refresh(); } catch (e){ toast(e); }
+}
+
+async function importFile(e){
+  const f = e.target.files[0]; if (!f) return;
+  $('#impMsg').textContent = '正在导入…';
+  try {
+    const r = await fetch('/api/import', {method:'PUT', headers:{'X-Kit':'1','X-Filename':encodeURIComponent(f.name)}, body:f});
+    const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
+    $('#impMsg').textContent = '已导入为 ' + j.name + '，正在听写…';
+    setTimeout(refresh, 800); pollAsr();
+  } catch (err){ $('#impMsg').textContent = '导入失败：' + err.message; }
+}
+
+function encodeWav(samples, rate){
+  const buf = new ArrayBuffer(44 + samples.length * 3), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0,'RIFF'); v.setUint32(4, 36 + samples.length * 3, true); str(8,'WAVE');
+  str(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,rate,true); v.setUint32(28,rate*3,true); v.setUint16(32,3,true); v.setUint16(34,24,true);
+  str(36,'data'); v.setUint32(40, samples.length * 3, true);
+  for (let i = 0, o = 44; i < samples.length; i++, o += 3){
+    const s = Math.max(-1, Math.min(1, samples[i])), n = Math.round(s < 0 ? s * 8388608 : s * 8388607);
+    v.setUint8(o, n & 255); v.setUint8(o+1, (n >> 8) & 255); v.setUint8(o+2, (n >> 16) & 255);
+  }
+  return new Blob([buf], {type:'audio/wav'});
+}
+function micError(e){
+  const box = $('#micErr');
+  box.textContent = (e && e.name === 'NotAllowedError') ? '麦克风权限被拒绝：到「系统设置 → 隐私与安全性 → 麦克风」里允许你的浏览器，再刷新页面。'
+    : (e && e.name === 'NotFoundError') ? '没有找到麦克风，请检查连接。' : '麦克风打不开：' + ((e && e.message) || e);
+  box.hidden = false;
+}
+async function buildGraph(rate){
+  ctx = rate ? new AudioContext({sampleRate:rate}) : new AudioContext();
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'})));
+  tap = new AudioWorkletNode(ctx,'tap'); tap.port.onmessage = e => onBlock(e.data);
+  const mute = ctx.createGain(); mute.gain.value = 0; tap.connect(mute).connect(ctx.destination);
+}
+async function startMic(deviceId){
+  $('#micErr').hidden = true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return micError(new Error('这个浏览器不支持录音，换 Chrome 或 Safari'));
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({audio:{deviceId: deviceId ? {exact:deviceId} : undefined,
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1, sampleRate:48000}});
+    if (!ctx){ try { await buildGraph(48000); } catch { await buildGraph(); } }
+    await ctx.resume();
+    if (source) source.disconnect();
+    try { source = ctx.createMediaStreamSource(stream); } catch { await ctx.close(); await buildGraph(); source = ctx.createMediaStreamSource(stream); }
+    source.connect(tap); phase = 'idle';
+    $('#enable').hidden = true; ['#device','#meterRow','#meterHint'].forEach(s => $(s).hidden = false);
+    await listDevices(); resizeMeter(); renderRec();
+  } catch (e){ micError(e); }
+}
+async function listDevices(){
+  const sel = $('#device'); if (!sel || !stream) return;
+  const active = stream.getAudioTracks()[0].getSettings().deviceId;
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  sel.innerHTML = devs.map(d => `<option value="${d.deviceId}" ${d.deviceId === active ? 'selected' : ''}>${esc(d.label || '麦克风')}</option>`).join('');
+}
+function onBlock(block){
+  if (phase === 'lead' || phase === 'rec' || phase === 'tail') chunks.push(block);
+  for (let i = 0; i < block.length; i++){ const a = Math.abs(block[i]); if (a > blockPeak) blockPeak = a; }
+  blockN += block.length;
+  if (blockN >= BLOCK){
+    const db = 20 * Math.log10(blockPeak + 1e-6);
+    levels.push(db); if (levels.length > 160) levels.shift();
+    holdPeak = Math.max(holdPeak - 0.8, db); blockPeak = 0; blockN = 0;
+  }
+}
+function resizeMeter(){ const c = $('#meter'); if (!c) return; const r = c.getBoundingClientRect(); c.width = Math.max(1, r.width * devicePixelRatio); c.height = Math.max(1, r.height * devicePixelRatio); }
+function drawMeter(){
+  const c = $('#meter');
+  if (c && !$('#meterRow').hidden){
+    const g = c.getContext('2d'), W = c.width, H = c.height, st = getComputedStyle(document.documentElement);
+    g.clearRect(0,0,W,H);
+    const bar = st.getPropertyValue('--bar'), rec = st.getPropertyValue('--rec'), n = 160, sp = W / n, bw = Math.max(1, sp * .62), start = n - levels.length;
+    levels.forEach((db, i) => {
+      const h = Math.max(1.5 * devicePixelRatio, H * Math.max(0, (db + 60) / 60));
+      g.fillStyle = (db > -0.5 || phase === 'rec' || phase === 'lead') ? rec : bar;
+      g.fillRect((start + i) * sp, (H - h) / 2, bw, h);
+    });
+    $('#peak').textContent = holdPeak < -70 ? '峰值 —' : '峰值 ' + holdPeak.toFixed(0).replace('-','−') + ' dB';
+  }
+  requestAnimationFrame(drawMeter);
+}
+function setCue(text, cls, dot){
+  const c = $('#cue'); if (!c) return;
+  c.className = 'cue ' + (cls || ''); c.innerHTML = (dot ? '<span class="dot"></span>' : '') + esc(text);
+}
+function startRec(){
+  if (phase !== 'idle') return;
+  player.pause(); chunks = []; phase = 'lead'; startAt = performance.now();
+  setCue(cur === 'N1' ? '保持安静…' : '先别开口，停 1 秒…', 'lead', true); renderRec();
+  leadTimer = setTimeout(() => {
+    phase = 'rec'; renderRec(); tick(); tickTimer = setInterval(tick, 200);
+    if (cur === 'N1') autoStop = setTimeout(stopRec, 5000);
+  }, LEAD_MS);
+}
+function tick(){
+  const s = (performance.now() - startAt) / 1000;
+  setCue(cur === 'N1' ? '正在录底噪 · ' + s.toFixed(1) + ' 秒' : '开始说 · ' + s.toFixed(1) + ' 秒 · 说完停 1 秒，再按空格', 'go', true);
+}
+function stopRec(){
+  if (phase !== 'rec' && phase !== 'lead') return;
+  clearTimeout(leadTimer); clearInterval(tickTimer); clearTimeout(autoStop);
+  if (phase === 'lead'){ phase = 'idle'; chunks = []; setCue(''); renderRec(); return; }
+  phase = 'tail'; setCue('正在保存…', 'lead'); renderRec(); setTimeout(save, TAIL_MS);
+}
+async function save(){
+  phase = 'saving';
+  const len = chunks.reduce((a, b) => a + b.length, 0), all = new Float32Array(len);
+  let o = 0; for (const b of chunks){ all.set(b, o); o += b.length; } chunks = [];
+  try {
+    const r = await fetch('/api/take/' + cur, {method:'PUT', headers:{'X-Kit':'1','Content-Type':'audio/wav'}, body:encodeWav(all, ctx.sampleRate)});
+    const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
+    S.takes[cur] = j; setCue('已保存。按 N 录下一条', 'lead');
+  } catch (e){ setCue('保存失败：' + e.message + '，请重录这一条', 'go'); }
+  phase = 'idle'; renderRec(); pollAsr();
+}
+let polling = false;
+async function pollAsr(){
+  if (polling) return; polling = true;
+  try {
+    for (let k = 0; k < 400; k++){
+      await new Promise(r => setTimeout(r, 1000));
+      S = await api('/api/state');
+      if (step === 'rec') renderRec();
+      if (!Object.values(S.takes).some(t => t.asr && t.asr.status === 'pending')) break;
+    }
+    renderNav(); if (step === 'rec' && phase === 'idle') render();
+  } catch {}
+  polling = false;
+}
+function nextTake(){
+  if (phase !== 'idle' && phase !== 'off') return;
+  const names = recNames(), i = names.indexOf(cur), after = names.slice(i + 1).concat(names.slice(0, i));
+  cur = after.find(n => !S.takes[n]) || names[(i + 1) % names.length]; setCue(''); renderRec();
+}
+function playTake(){
+  if (!S.takes[cur] || (phase !== 'idle' && phase !== 'off')) return;
+  player.src = '/audio?p=' + encodeURIComponent('我的录音/' + cur + '.wav') + '&t=' + S.takes[cur].stamp; player.play();
+}
+function cellState(n){
+  const t = S.takes[n];
+  if (!t) return '';
+  const bad = (t.warnings || []).length || (t.asr && t.asr.status === 'done' && (t.asr.diffs || []).length > 2);
+  return bad ? 'warned' : 'done';
+}
+function cellBtn(n, label){
+  const st = cellState(n);
+  return `<button class="b cell ${n === cur ? 'cur' : ''} ${st}" data-n="${n}" title="${n}">${label}${st === 'warned' ? ' !' : st ? ' ✓' : ''}</button>`;
+}
+function renderRec(){
+  if (step !== 'rec' || !$('#grid')) return;
+  const it = itemOf(cur), take = S.takes[cur];
+  $('#tagName').textContent = cur + ' · ' + it.title;
+  $('#tagHint').textContent = it.hint; $('#script').textContent = it.text;
+  $('#edit').hidden = cur === 'N1';
+  const rec = $('#rec'), active = phase === 'lead' || phase === 'rec';
+  rec.classList.toggle('on', active); rec.disabled = !(phase === 'idle' || active);
+  rec.textContent = active ? '结束录音' : take ? '重录这一条' : '开始录音';
+  $('#play').disabled = !take || (phase !== 'idle' && phase !== 'off');
+  const res = $('#result'), diff = $('#diff'); res.innerHTML = ''; diff.innerHTML = '';
+  if (take){
+    const chip = (t, c) => res.insertAdjacentHTML('beforeend', `<span class="chip ${c || ''}">${esc(t)}</span>`);
+    chip(take.duration.toFixed(1) + ' 秒 · 已保存', 'ok');
+    (take.warnings || []).forEach(w => chip(w, 'warn'));
+    if (cur === 'N1') chip('房间噪声 ' + take.floor_db + ' dB', take.warnings.length ? 'warn' : 'ok');
+    const a = take.asr || {};
+    if (a.status === 'pending') chip(it.free ? '正在听写、找可用片段…' : '正在核对文字…');
+    else if (a.status === 'error') chip('听写出错：' + a.error, 'warn');
+    else if (a.status === 'done' && it.free){ chip(take.segment ? '已找到一段 7–14 秒可当参考音的片段' : '没找到 7 秒以上连贯的一段，可以再说长一点', take.segment ? 'ok' : 'warn'); diff.textContent = a.text; }
+    else if (a.status === 'done' && !(a.diffs || []).length) chip('和稿子一致', 'ok');
+    else if (a.status === 'done'){
+      chip(`和稿子对上 ${Math.round(a.ratio * 100)}%，有 ${a.diffs.length} 处不同`, a.diffs.length > 2 ? 'warn' : '');
+      diff.innerHTML = '听写也可能听错，你自己判断要不要重录。<br>' + a.diffs.slice(0, 8).map(d => `稿子 <mark>${esc(d.want || '（无）')}</mark> → 听到 <mark>${esc(d.heard || '（无）')}</mark>`).join('<br>');
+    }
+  }
+  const sc = S.scripts, R = S.repeats;
+  const groupRow = g => `<div class="rg"><div class="rh">${GROUPS[g]}</div><div class="items">${(sc[GROUPS[g]].items || []).map((_, k) =>
+    `<div class="it"><span class="sub">第 ${k + 1} 条</span><div class="reps">${Array.from({length:R}, (_, r) => cellBtn(`${g}${k + 1}_${r + 1}`, '第' + (r + 1) + '遍')).join('')}</div></div>`).join('')}</div></div>`;
+  $('#grid').innerHTML = `<div class="rg"><div class="rh">底噪</div><div class="items">${cellBtn('N1', '底噪 5 秒')}</div></div>`
+    + groupRow('P') + groupRow('S')
+    + `<div class="rg"><div class="rh">自由发挥</div><div class="items">${(sc['自由发挥'].items || []).map((_, k) => cellBtn('F' + (k + 1), '第 ' + (k + 1) + ' 题')).join('')}</div></div>`;
+  $$('#grid .cell').forEach(b => b.onclick = () => { if (phase === 'idle' || phase === 'off'){ player.pause(); cur = b.dataset.n; setCue(''); renderRec(); } });
+  const names = recNames(); $('#prog').textContent = names.filter(n => S.takes[n]).length + ' / ' + names.length + ' 已录';
+}
+addEventListener('keydown', e => {
+  if (step !== 'rec' || e.metaKey || e.ctrlKey || e.altKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.code === 'Space'){ e.preventDefault(); if (e.repeat || phase === 'off') return; (phase === 'lead' || phase === 'rec') ? stopRec() : startRec(); }
+  else if (e.code === 'KeyP') playTake(); else if (e.code === 'KeyN') nextTake();
+});
+addEventListener('resize', resizeMeter);
+
+// ───────── 3 第一轮：12 条盲选 ─────────
+const srcPath = n => n[0] === 'F' ? '我的录音/片段/' + n + '.wav' : '我的录音/' + n + '.wav';
+function speedCard(){
+  return `<div class="card soft"><h3>语速怎么调：先给原声变速，再克隆</h3>
+  <p class="sub" style="margin:0">语速一律按「每分钟多少字」算（只算念字的时间，不算句子之间的停顿）。想让配音快一点，不去拉伸克隆出来的成品，拉伸会带出电音；而是先把你的原声录音加快一点，再拿它去克隆，模型会跟着这条参考音的节奏说话。第一轮给三档：每分钟 300 字（慢一点的教程）、330 字（常见的正片节奏）、360 字（偏快）。</p></div>`;
+}
+function vR1(v){
+  const r = S.rounds.r1, c = S.config, cands = S.candidates, auto = new Set(S.auto);
+  let html = `<h2>3 · 第一轮：12 条盲选</h2>
+  <p class="lead">从你的录音里，严肃稿、口语稿、自由发挥各挑一条最好的当参考音；每条参考音配四种做法：三档语速，再加上有的做了「去低频去高频」（切掉低频的嗡声和高频的嘶声，减少电流声和电音感）。一共 12 条，打乱编号，念同一句话。你只凭耳朵，选出最喜欢的 1 到 2 条。</p>${speedCard()}`;
+  if (r && !r.chosen){
+    html += `<div class="card" id="blind"><h3>盲听：选出最喜欢的 1 到 2 条</h3>
+    <p class="sub" style="margin:0">试听句：「${esc(r.line)}」</p>
+    <div class="blind">${r.items.map(x => `<div class="bitem ${likes.includes(x.label) ? 'liked' : ''}"><b>${esc(x.label)} 号</b>${au(x.file)}<button class="b s like" data-l="${x.label}">${likes.includes(x.label) ? '♥ 喜欢' : '♡ 喜欢'}</button></div>`).join('')}</div>
+    <div class="row"><button class="b p" id="pick1" ${likes.length ? '' : 'disabled'}>${likes.length ? `就选这 ${likes.length} 条，揭晓答案` : '先点「喜欢」选 1 到 2 条'}</button></div></div>`;
+  } else {
+    if (r && r.chosen){
+      const ch = r.items.filter(x => r.chosen.includes(x.label));
+      html += `<div class="card"><h3>揭晓：你选的是 ${r.chosen.map(l => l + ' 号').join('、')}</h3>
+      <p style="margin:0">${ch.map(x => `<b>${x.label} 号</b> = 参考音 ${x.ref}（${gname(x.ref)}）· 目标 ${x.cpm} 字/分 · ${esc(tlabel(x.timbre))}`).join('<br>')}<br>已经存成基准。下一轮在它附近按你的感觉微调。</p>
+      <table><tr><th>编号</th><th>参考音</th><th>目标语速</th><th>实测</th><th>处理</th><th></th></tr>
+      ${r.items.map(x => `<tr class="${r.chosen.includes(x.label) ? 'best' : ''}"><td>${x.label}</td><td>${x.ref} · ${gname(x.ref)}</td><td>${x.cpm} 字/分</td><td class="sub">${x.rate} 字/分</td><td>${esc(tlabel(x.timbre))}</td><td>${au(x.file)}</td></tr>`).join('')}</table></div>`;
+    }
+    html += `<div class="card"><h3>${r ? '想重做第一轮？' : '开始第一轮'}</h3>
+    <div class="sub">候选录音（自动勾了每一类最好的一条，最多勾 3 条，每条配 4 种 = 12 条）：</div>
+    <table><tr><th></th><th>编号</th><th>类别</th><th>时长</th><th>和稿子对上</th><th>原声</th></tr>
+    ${cands.map(x => `<tr><td><input type="checkbox" class="cand" value="${x.name}" ${auto.has(x.name) ? 'checked' : ''}></td><td>${x.name}</td><td>${esc(x.group)}</td>
+      <td>${x.duration} 秒</td><td>${x.ratio == null ? '—' : Math.round(x.ratio * 100) + '%'} ${x.warnings.map(w => `<span class="chip warn">${esc(w)}</span>`).join('')}</td>
+      <td>${au(srcPath(x.name))}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">还没有能用的录音。先去录音，等听写核对完再来。</td></tr>'}
+    </table>
+    <div class="sub">试听句（留空就用默认的一句；也可以写你自己常说的话，比如视频开场白）：</div>
+    <input type="text" id="line1" style="width:100%" placeholder="留空 = 默认试听句">
+    <div class="row"><button class="b p" id="go1" ${cands.length ? '' : 'disabled'}>生成 12 条，开始盲听</button><span class="sub">大约 1 到 2 分钟</span></div></div>`;
+    if (c.ref) html += refCard();
+    if (r && r.chosen) html += next('r2', '下一步：第二轮按感觉微调');
+  }
+  v.innerHTML = html;
+  $$('.like').forEach(b => b.onclick = () => {
+    const l = b.dataset.l;
+    likes = likes.includes(l) ? likes.filter(x => x !== l) : likes.concat(l).slice(-2);
+    $$('.like').forEach(x => { const on = likes.includes(x.dataset.l); x.textContent = on ? '♥ 喜欢' : '♡ 喜欢'; x.closest('.bitem').classList.toggle('liked', on); });
+    const p = $('#pick1'); p.disabled = !likes.length; p.textContent = likes.length ? `就选这 ${likes.length} 条，揭晓答案` : '先点「喜欢」选 1 到 2 条';
+  });
+  if ($('#pick1')) $('#pick1').onclick = async () => { try { await api('/api/pick1', {labels:likes}); likes = []; await refresh(); } catch (e){ toast(e); } };
+  $$('.cand').forEach(x => x.onchange = () => { const on = $$('.cand:checked'); if (on.length > 3) x.checked = false; });
+  if ($('#go1')) $('#go1').onclick = () => { likes = []; runJob('/api/round1', {names:$$('.cand:checked').map(x => x.value), text:$('#line1').value}); };
+  bindRefCard();
+}
+function refCard(){
+  const c = S.config, t = S.takes[c.ref] || {}, cd = S.candidates.find(x => x.name === c.ref) || {};
+  return `<div class="card"><h3>现在的参考音：${c.ref}（${gname(c.ref)}）${c.ref2 ? `　备选：${c.ref2}（${gname(c.ref2)}）` : ''}</h3>
+  ${au('我的参考音/候选/' + c.ref + '.wav')}
+  <div class="sub">参考文本要和参考音一字不差（错一个字，克隆出来就容易吞字、多字）。听一遍，不对就改：</div>
+  <textarea id="reftext" style="min-height:70px">${esc(cd.text || t.text || '')}</textarea>
+  <div class="row"><button class="b" id="savetext">保存文字</button></div></div>`;
+}
+function bindRefCard(){
+  if ($('#savetext')) $('#savetext').onclick = async () => { try { await api('/api/ref_text', {name:S.config.ref, text:$('#reftext').value}); toast('已保存'); } catch (e){ toast(e); } };
+}
+
+// ───────── 4 第二轮：按感觉微调 ─────────
+const CHIPS = ['太快了', '太慢了', '再暖一点', '再亮一点'];
+let chipsOn = [];
+function vR2(v){
+  const r = S.rounds.r2, c = S.config;
+  let html = `<h2>4 · 第二轮：按感觉微调</h2>
+  <p class="lead">以第一轮选中的那条为基准，说说你哪里不满意：太快、太慢、想更暖、想更亮，或者自己写一句。按你的意思生成 5 条（其中一条是原来那条，当对照），再盲选一条。不满意就再说一次、再来一轮。最后选定的那条，就是以后所有配音的基准。</p>`;
+  if (!c.ref){ v.innerHTML = html + '<div class="card">先做第一轮，选出喜欢的 1 到 2 条。</div>'; return; }
+  html += `<div class="card soft"><div>现在的基准：参考音 <b>${c.ref}</b>（${gname(c.ref)}）· 目标 <b>${c.cpm}</b> 字/分 · <b>${esc(tlabel(c.timbre))}</b>${c.ref2 ? ` · 备选参考音 ${c.ref2}` : ''}</div>
+  <div class="sub">「太快 / 太慢」每一步挪 10 字/分；「更暖 / 更亮」在 温柔明亮 → 净化 → 磁性加强 → 更暖 这几档之间挪。</div></div>`;
+  if (r && !r.chosen){
+    html += `<div class="card" id="blind"><h3>第 ${S.rounds.r2_count} 次 · 盲听：选一条最好的</h3>
+    <p class="sub" style="margin:0">你说的：${esc([...(r.chips || []), r.text].filter(Boolean).join('，') || '（没说方向，快慢冷暖各试一步）')}　试听句：「${esc(r.line)}」</p>
+    <div class="blind">${r.items.map(x => `<div class="bitem"><b>${esc(x.label)}</b>${au(x.file)}<button class="b s pick2" data-l="${x.label}">就要这条</button></div>`).join('')}</div></div>`;
+  } else {
+    if (r && r.chosen){
+      const x = r.items.find(i => i.label === r.chosen);
+      html += `<div class="card"><h3>揭晓：你选的是「${esc(r.chosen)}」${x.control ? '，就是原来那条' : ''}</h3>
+      <p style="margin:0">参考音 ${x.ref}（${gname(x.ref)}）· 目标 ${x.cpm} 字/分 · ${esc(tlabel(x.timbre))}。已经存成基准，之后生成配音都按这个来。</p>
+      <table><tr><th>编号</th><th>参考音</th><th>目标语速</th><th>实测</th><th>音色</th><th></th></tr>
+      ${r.items.map(i => `<tr class="${i.label === r.chosen ? 'best' : ''}"><td>${i.label}${i.control ? ' <span class="chip">对照</span>' : ''}</td><td>${i.ref}</td><td>${i.cpm} 字/分</td><td class="sub">${i.rate} 字/分</td><td>${esc(tlabel(i.timbre))}</td><td>${au(i.file)}</td></tr>`).join('')}</table></div>`;
+    }
+    html += `<div class="card"><h3>${r ? '还不满意？再说一次' : '你觉得第一轮选中的那条怎么样？'}</h3>
+    <div class="row">${CHIPS.map(k => `<button class="b chipb ${chipsOn.includes(k) ? 'on' : ''}" data-k="${k}">${k}</button>`).join('')}</div>
+    <input type="text" id="feel" style="width:100%" placeholder="也可以自己写，比如：稍微慢一点，声音再厚一点">
+    <input type="text" id="line2" style="width:100%" placeholder="试听句（留空 = 自动换一句）">
+    <div class="row"><button class="b p" id="go2">生成 5 条，开始盲听</button><span class="sub">大约 1 分钟</span></div></div>`;
+    if (r && r.chosen) html += next('gen', '满意了，下一步：生成配音');
+    else html += `<div class="row"><button class="b" onclick="go('gen')">第一轮那条已经满意，直接去生成配音 →</button></div>`;
+  }
+  v.innerHTML = html;
+  $$('.chipb').forEach(b => b.onclick = () => {
+    const k = b.dataset.k, opp = {'太快了':'太慢了','太慢了':'太快了','再暖一点':'再亮一点','再亮一点':'再暖一点'}[k];
+    chipsOn = chipsOn.includes(k) ? chipsOn.filter(x => x !== k) : chipsOn.filter(x => x !== opp).concat(k);
+    $$('.chipb').forEach(x => x.classList.toggle('on', chipsOn.includes(x.dataset.k)));
+  });
+  $$('.pick2').forEach(b => b.onclick = async () => { try { await api('/api/pick2', {label:b.dataset.l}); await refresh(); } catch (e){ toast(e); } });
+  if ($('#go2')) $('#go2').onclick = () => { runJob('/api/round2', {chips:chipsOn, text:$('#feel').value, line:$('#line2').value}); chipsOn = []; };
+}
+
+// ───────── 5 生成配音 ─────────
+async function loadProject(){
+  if (!projName){ proj = null; return; }
+  try { proj = await api('/api/project?name=' + encodeURIComponent(projName)); } catch { proj = null; }
+  if (step === 'gen' || step === 'tim') render();
+}
+function flagsOf(L, t){
+  if (!t) return '';
+  return [t.acc < .9 ? '<span class="chip bad">听写对不上</span>' : '', t.end > -45 ? '<span class="chip warn">句尾切音</span>' : '',
+    t.spec ? `<span class="chip warn">${esc(t.spec)}</span>` : '', t.breath ? `<span class="chip warn">${esc(t.breath)}</span>` : '',
+    L.say && L.say !== L.text ? `<span class="chip" title="${esc(L.say)}">念作：${esc(L.say.length > 30 ? L.say.slice(0, 30) + '…' : L.say)}</span>` : ''].join('');
+}
+function vGen(v){
+  const c = S.config, P = c.pauses;
+  let html = `<h2>5 · 生成配音</h2>
+  <p class="lead">贴进稿子，按句子切开。每句念 ${c.takes_per_line} 遍，每遍用 Whisper 听写一次、和原稿比；排除念错的、句尾被截断的、低频发嗡或高频发刺的、一口气没停或停得太碎的，再挑语速最接近目标的那一遍，自动拼成一整条，同时写好字幕。</p>
+  <div class="card"><div>基准：参考音 <b>${c.ref || '未选'}</b> · 默认音色 <b>${esc(tlabel(c.timbre))}</b></div>
+  <div class="row"><label>目标语速 <input type="number" step="5" min="240" max="420" id="p_c" value="${c.cpm}"> 字/分</label>
+  <label>每句念 <select id="p_t">${[1,2,3,4,5,6].map(k => `<option ${k === c.takes_per_line ? 'selected' : ''}>${k}</option>`).join('')}</select> 遍</label></div>
+  <div class="row"><label>句间停顿 <input type="number" step="0.05" id="p_s" value="${P.sentence}"> 秒</label>
+  <label>段落停顿 <input type="number" step="0.1" id="p_p" value="${P.paragraph}"> 秒</label>
+  <label>句内停顿超过 <input type="number" step="0.05" id="p_l" value="${P.longest}"> 秒就压到 <input type="number" step="0.05" id="p_k" value="${P.keep}"> 秒</label></div>
+  <div class="row"><label><input type="checkbox" id="p_r" ${P.roomtone ? 'checked' : ''} ${S.takes.N1 ? '' : 'disabled'}> 用录下来的环境底噪填停顿（比纯静音自然）${S.takes.N1 ? '' : '（先在录音页录底噪）'}</label>
+  <button class="b" id="savep">保存设置</button></div>
+  <div class="sub">这些就是「气口」：句子之间、段落之间各停多久，句子里面太长的停顿压到多短。字本身不拉伸。目标语速改了以后，参考音会重新变速；改得多的话，建议回第二轮听一下。</div></div>
+  <div class="card"><h3>新建一条配音</h3>
+  <div class="row"><input type="text" id="pname" placeholder="名字，比如 第一期开场" style="flex:1"></div>
+  <textarea id="ptext" placeholder="把稿子贴进来。空一行算新的一段，段落之间停得更久。"></textarea>
+  <div class="sub">数字会自动转成念法：2024年 → 二零二四年，128 → 一百二十八，30% → 百分之三十，2个 → 两个。字幕还是原来的写法。</div>
+  <div class="row"><button class="b p" id="gen" ${c.ref ? '' : 'disabled'}>开始生成</button><span class="sub">一句大约 10 到 20 秒（念几遍 + 听写）。可以先关掉这页，回来再看。</span></div></div>`;
+  if (S.projects.length){
+    html += `<div class="card"><div class="row"><h3>已有配音</h3><select id="psel">${S.projects.map(p => `<option ${p.name === projName ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    ${proj ? `<button class="b s" id="relay">只按新停顿重拼</button><button class="b s" id="open">打开文件夹</button>` : ''}</div>`;
+    if (proj){
+      const done = proj.lines.filter(L => L.pick != null), secs = done.reduce((a, L) => a + L.takes[L.pick].dur, 0);
+      const chars = done.reduce((a, L) => a + (L.say || L.text).replace(/[\s，。！？、；：,.!?;:“”"'‘’…（）()《》「」\-—]/g, '').length, 0);
+      html += `${proj.has_dry ? `<div class="row"><b>整条干声</b>${au('输出/' + proj.name + '/干声_整条.wav', proj.version)}<span class="sub">${proj.duration} 秒 · ${done.length} 句 · 实际约 ${secs ? Math.round(chars / secs * 60) : '—'} 字/分（目标 ${proj.cpm}）· 字幕.srt 已写好</span></div>` : '<div class="sub">还在生成…</div>'}
+      <table><tr><th>句子</th><th>选中的一遍</th><th>每一遍（点一下换成这遍）</th><th></th></tr>
+      ${proj.lines.map(L => {
+        const t = L.pick != null ? L.takes[L.pick] : null;
+        return `<tr><td style="max-width:320px"><span class="sub">${L.id}</span> ${esc(L.text)}<div>${flagsOf(L, t)}</div>${t && t.acc < .95 ? `<div class="sub">听到：${esc(t.heard)}</div>` : ''}</td>
+        <td>${t ? au(t.file, proj.version) : '—'}</td>
+        <td><div class="takes">${L.takes.map((x, i) => `<button class="take ${i === L.pick ? 'on' : ''}" data-l="${L.id}" data-i="${i}" title="听写 ${Math.round(x.acc * 100)}% · ${x.cpm} 字/分${x.spec ? ' · ' + x.spec : ''}${x.breath ? ' · ' + x.breath : ''}">${i + 1} · ${Math.round(x.acc * 100)}% · ${x.cpm}</button>`).join('')}</div></td>
+        <td><button class="b s redo" data-l="${L.id}">重念</button> <button class="b s fix" data-l="${L.id}">纠正念法</button></td></tr>`;}).join('')}
+      </table>`;
+    }
+    html += '</div>';
+  }
+  html += `<div class="card"><h3>多音字语料库</h3>
+  <div class="sub">模型容易读错的词，换成读音唯一的同音字再念（字幕还用原字）。一行一条：原词 = 换成的写法。你点「纠正念法」改过的词，会自动记到这里，下次直接用。</div>
+  <div class="sub">已经内置、不用写的规则：${S.builtin_poly.map(esc).join('；')}；数字读法。</div>
+  <textarea id="poly" style="min-height:130px">${esc(S.poly)}</textarea>
+  <div class="row"><button class="b" id="savepoly">保存语料库</button>${proj && proj.poly_affected && proj.poly_affected.length ? `<button class="b p" id="polyredo">按语料库重念受影响的 ${proj.poly_affected.length} 句</button>` : ''}</div></div>`;
+  if (proj && proj.has_dry) html += next('tim', '下一步：音色后期');
+  v.innerHTML = html;
+  $('#savep').onclick = async () => {
+    try { await api('/api/settings', {cpm:+$('#p_c').value, pauses:{sentence:+$('#p_s').value, paragraph:+$('#p_p').value, longest:+$('#p_l').value, keep:+$('#p_k').value, roomtone:$('#p_r').checked}, takes_per_line:+$('#p_t').value});
+      await refresh(); toast('已保存。已有的配音点「只按新停顿重拼」就能用上新的句间、段落停顿；语速和句内停顿要重新生成才会变'); } catch (e){ toast(e); } };
+  $('#gen').onclick = async () => {
+    const name = $('#pname').value.trim() || '配音';
+    try { const j = await api('/api/generate', {name, text:$('#ptext').value}); projName = j.name; localStorage.setItem('kit-proj', projName); lastJob = {busy:true}; $('#jobbar').hidden = false; setTimeout(async () => { await refresh(); await loadProject(); }, 1500); } catch (e){ toast(e); }
+  };
+  $('#savepoly').onclick = async () => { try { await api('/api/poly', {text:$('#poly').value}); await refresh(); await loadProject(); } catch (e){ toast(e); } };
+  if ($('#polyredo')) $('#polyredo').onclick = () => runJob('/api/redo', {name:proj.name, takes:c.takes_per_line});
+  if ($('#psel')) $('#psel').onchange = e => { projName = e.target.value; localStorage.setItem('kit-proj', projName); loadProject(); };
+  if ($('#relay')) $('#relay').onclick = async () => { try { await api('/api/relayout', {name:proj.name}); await loadProject(); } catch (e){ toast(e); } };
+  if ($('#open')) $('#open').onclick = () => api('/api/reveal', {path:'输出/' + proj.name});
+  $$('.take').forEach(b => b.onclick = async () => { try { await api('/api/pick', {name:proj.name, line:b.dataset.l, take:+b.dataset.i}); await loadProject(); } catch (e){ toast(e); } });
+  $$('.redo').forEach(b => b.onclick = () => runJob('/api/redo', {name:proj.name, line:b.dataset.l, takes:2}));
+  $$('.fix').forEach(b => b.onclick = () => {
+    const L = proj.lines.find(x => x.id === b.dataset.l);
+    const t = prompt('这句应该怎么念？把读错的字换成读音唯一的同音字（比如「一行代码」写成「一航代码」）。只改念法，字幕不变；改动的词会记进多音字语料库。', L.say || L.text);
+    if (t && t.trim() && t.trim() !== (L.say || L.text)) runJob('/api/redo', {name:proj.name, line:L.id, say:t.trim(), takes:c.takes_per_line});
+  });
+  if (!proj && projName && S.projects.some(p => p.name === projName)) loadProject();
+  else if ((!projName || !S.projects.some(p => p.name === projName)) && S.projects.length){ projName = S.projects[0].name; loadProject(); }
+}
+
+// ───────── 6 音色后期 ─────────
+function vTim(v){
+  const c = S.config;
+  let html = `<h2>6 · 音色后期</h2>
+  <p class="lead">同一条干声，换不同的处理：暖一点、亮一点、近一点、空一点。全部只调均衡、压缩和混响，不改音高、不拉伸，所以不会变成别人的声音。响度统一到 −16 LUFS。</p>`;
+  if (!S.projects.length){ v.innerHTML = html + '<div class="card">先在上一步生成一条配音。</div>'; return; }
+  html += `<div class="card"><div class="row"><b>配音</b><select id="psel">${S.projects.map(p => `<option ${p.name === projName ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+  <button class="b p" id="prev">做 ${Object.keys(S.presets).length} 种试听（每种前 25 秒）</button>${proj ? '<button class="b s" id="open">打开文件夹</button>' : ''}</div></div>`;
+  html += `<div class="presets">${Object.entries(S.presets).map(([k, p]) => `<div class="card ${k === c.timbre ? 'best' : ''}"><div class="row"><b>${esc(p.label)}</b>${k === c.timbre ? '<span class="chip ok">盲选选中的</span>' : ''}</div>
+    <div class="sub">${esc(p.desc)}</div>${proj && (proj.previews || []).includes(k) ? au('输出/' + proj.name + '/_音色试听/' + k + '.wav', proj.version + '-' + (lastJob ? lastJob.t : '')) : ''}
+    <div class="row"><button class="b s apply" data-k="${k}">套到整条</button>${proj && proj.finals_files && proj.finals_files[k] ? `${au(proj.finals_files[k])}${(proj.finals || {})[k] !== proj.version ? '<span class="chip warn">干声改过，重新套用</span>' : ''}` : ''}</div></div>`).join('')}</div>`;
+  v.innerHTML = html;
+  $('#psel').onchange = e => { projName = e.target.value; localStorage.setItem('kit-proj', projName); loadProject(); };
+  $('#prev').onclick = () => runJob('/api/timbre_preview', {name:projName});
+  if ($('#open')) $('#open').onclick = () => api('/api/reveal', {path:'输出/' + proj.name});
+  $$('.apply').forEach(b => b.onclick = () => runJob('/api/timbre_apply', {name:projName, key:b.dataset.k}));
+  if (!proj && projName && S.projects.some(p => p.name === projName)) loadProject();
+  else if (!projName || !S.projects.some(p => p.name === projName)){ projName = S.projects[0].name; loadProject(); }
+}
+
+refresh().then(() => { const names = recNames(); cur = names.find(n => !S.takes[n]) || 'N1'; render(); pollJob(); if (Object.values(S.takes).some(t => t.asr && t.asr.status === 'pending')) pollAsr(); });
+requestAnimationFrame(drawMeter);
+</script>
+</body>
+</html>

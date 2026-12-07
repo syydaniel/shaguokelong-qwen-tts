@@ -1,0 +1,8 @@
+# 声音克隆傻瓜包的 Python 依赖（Apple 芯片 Mac）。下面是 2026-12 实测能用的版本。
+mlx-audio==0.6.9
+mlx-whisper==0.4.3
+numpy>=2.0
+scipy>=1.11
+soundfile>=0.12
+imageio-ffmpeg>=0.6
+huggingface_hub>=0.30

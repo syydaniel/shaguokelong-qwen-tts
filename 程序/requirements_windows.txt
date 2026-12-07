@@ -1,0 +1,7 @@
+# Windows（NVIDIA 显卡）用的依赖。PyTorch 由安装脚本按显卡单独装（CUDA 版），不要在这里写。
+faster-qwen3-tts>=0.5
+numpy>=2.0
+scipy>=1.11
+soundfile>=0.12
+imageio-ffmpeg>=0.6
+huggingface_hub>=0.30
