@@ -146,15 +146,15 @@ def read_numbers(s):
     年份逐位念：2024年 → 二零二四年（不念成两千零二十四年）
     百分比：30% → 百分之三十；时间：19:30 → 十九点三十
     0 开头或 7 位以上的长数字（电话、编号）逐位念
-    普通数字按数值念：128 → 一百二十八，3.5 → 三点五；2个 → 两个
+    普通数字按数值念：128 → 一百二十八，3.5 → 三点五；2个 → 两个（原稿自己写的「二」不动：二次元、星期二）
     和英文字母连着的（Qwen3、4K、1.7B）不动，模型自己会念。"""
     s = re.sub(r"(?<![\dA-Za-z.])(\d{4})(?=\s*年)", lambda m: digits_cn(m[1]), s)
     s = re.sub(r"(?<![\dA-Za-z.])(\d+(?:\.\d+)?)\s*[%％]", lambda m: "百分之" + num_cn(m[1]), s)
     s = re.sub(r"(?<![\d:])(\d{1,2})[:：](\d{2})(?![\d:])",
                lambda m: int_cn(int(m[1])) + "点" + ("" if m[2] == "00" else ("零" + CN[int(m[2][1])] if m[2][0] == "0" else int_cn(int(m[2])))), s)
     s = re.sub(r"(?<![\dA-Za-z.])(0\d+|\d{7,})(?![\dA-Za-z.])", lambda m: digits_cn(m[1]), s)
-    s = re.sub(r"(?<![\dA-Za-z.])\d+(?:\.\d+)?(?![\dA-Za-z])", lambda m: num_cn(m[0]), s)
-    s = re.sub(rf"(?<![一二三四五六七八九十百千万亿零点第])二(?=[{MEASURE}])", "两", s)
+    s = re.sub(rf"(?<![\dA-Za-z.一二三四五六七八九十百千万亿零点第])2(?=[{MEASURE}])", "两", s)
+    s = re.sub(r"(?<![\dA-Za-z.])\d+(?:\.\d+)?(?![\dA-Za-z]|\.\d)", lambda m: num_cn(m[0]), s)
     return s
 
 
@@ -181,6 +181,7 @@ BUILTIN_POLY = [
 ]
 ZHANG = {"增长": "增涨", "成长": "成涨", "生长": "生涨", "长大": "涨大", "校长": "校涨", "队长": "队涨", "班长": "班涨",
          "部长": "部涨", "董事长": "董事涨", "家长": "家涨"}
+ZHANG_RE = "长大|(?:" + "|".join(ZHANG) + ")(?!时[间段]|[期途度短远久江])"     # 国家长期、学生长时间：「长」是跟后面走的，不换
 
 POLY_DEFAULT = """# 多音字语料库：模型容易读错的词，换成读音唯一的同音字再念。字幕还是用原来的字。
 # 一行一条，格式：原词 = 换成的写法。# 开头的行不生效。
@@ -222,12 +223,18 @@ def poly_rules():
     return sorted(((a, b) for a, b in rules.items() if a != b), key=lambda r: -len(r[0]))
 
 
+def zhang(s):
+    """「长」念 zhǎng 的词换成「涨」。你在语料库里写过的词不碰：写「原词 = 原词」就能关掉这一条。"""
+    mine = [m.span() for w in user_poly_rules().values() if "长" in w for m in re.finditer(re.escape(w), s)]
+    return re.sub(ZHANG_RE, lambda m: m[0] if any(a < m.end() <= b for a, b in mine) else ZHANG[m[0]], s)
+
+
 def say_text(text, rules=None):
     """原稿 → 要念的字：先用你的语料库，再用内置多音字规则，最后统一数字读法。"""
     s = text
     for a, b in rules if rules is not None else poly_rules():
         s = s.replace(a, b)
-    s = re.sub("|".join(ZHANG), lambda m: ZHANG[m[0]], s)
+    s = zhang(s)
     for pat, rep, _ in BUILTIN_POLY[:2]:
         s = re.sub(pat, rep, s)
     s = read_numbers(s)
@@ -1532,6 +1539,10 @@ def job_generate(name, text, n=None):
     lines = split_text(text, c["pauses"])
     if not lines:
         raise RuntimeError("稿子是空的")
+    if (d / "项目.json").exists():
+        old = d / f"项目_{time.strftime('%Y%m%d_%H%M%S')}.json"; shutil.copy2(d / "项目.json", old)
+        print(f"注意：「{d.name}」已经配过一次，这次从头再配，声音文件会换成新的。之前挑的是哪一遍、改过哪些念法，存在 {rel(old)}；"
+              "想两份都留着，就换个项目名。", flush=True)
     data = dict(name=d.name, created=time.strftime("%Y-%m-%d %H:%M"), ref=c["ref"], cpm=c["cpm"], tempo=tempo_for(c["ref"], c["cpm"]),
                 timbre=c["timbre"], pauses=c["pauses"], takes_per_line=n, lines=lines)
     (d / "稿子.txt").write_text(text, "utf-8"); jsave(d / "项目.json", data)
