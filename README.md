@@ -1,6 +1,24 @@
 # 优化克隆工作流 · 千问TTS（声音克隆傻瓜包）
 
+<!-- series:head 由 syydaniel/skills 生成，请到那边改 -->
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-dark.svg"><img src="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-light.svg" width="100%" alt="声音克隆傻瓜包：点点网页，就能用自己的声音配音"></picture>
+<!-- /series:head -->
+
 用你自己的声音给视频配音。克隆用阿里开源的千问 Qwen3-TTS（1.7B），听写核对用 Whisper，**全部在你自己的 Mac 上跑**，录音不上传，不用付费接口。
+
+<!-- series:card 由 syydaniel/skills 生成，请到那边改 -->
+| 一眼看懂 | |
+| --- | --- |
+| 什么时候用 | 第一次克隆自己的声音，想双击安装、照着网页一步步点 |
+| 什么时候用别的 | 要三个模型对比、每句挑四遍、做音效，用[开口](https://github.com/syydaniel/kaikou) |
+| 装好以后这样说 | 「帮我装好声音克隆傻瓜包」 |
+| 要准备什么 | 8 到 12 GB 空间，一个安静的房间 |
+| 什么电脑 | Apple 芯片的 Mac，或带 NVIDIA 显卡的 Windows |
+| 哪里要你点头 | 两轮盲选，你听着顺耳的留下 |
+| 看视频 | [手把手教你在本地克隆自己的声音](https://www.bilibili.com/video/BV1p4C8zEEJk/) |
+
+<sub>**One-click voice cloning.** Clone your own voice from a local web page, no command line needed. Needs: 8 to 12 GB of space and a quiet room. Runs on: Apple silicon Mac, or Windows with an NVIDIA GPU.</sub>
+<!-- /series:card -->
 
 ## 要什么
 
@@ -83,3 +101,12 @@
 ## 用到的开源项目
 
 Qwen3-TTS（阿里通义千问，Apache-2.0）· mlx-audio · mlx-whisper / Whisper（OpenAI，MIT）· FFmpeg · uv
+
+<!-- series:foot 由 syydaniel/skills 生成，请到那边改 -->
+## 搭着用
+
+- **[人味](https://github.com/syydaniel/renwei)**：配音之前先用人味改一遍稿子，效果差别很大。
+- **[卡字](https://github.com/syydaniel/kazi)**：配好的旁白可以直接交给卡字做画面。
+
+<sub>同系列：写稿和声音 [人味](https://github.com/syydaniel/renwei) · [开口](https://github.com/syydaniel/kaikou) · 声音克隆傻瓜包；画面 [卡字](https://github.com/syydaniel/kazi) · [真实感开关](https://github.com/syydaniel/zhenshi-kaiguan) · [小卡](https://github.com/syydaniel/xiaoka)；音乐和卡点 [曲风环游](https://github.com/syydaniel/qufeng-huanyou) · [地理线作曲](https://github.com/syydaniel/dilixian-zuoqu) · [人脸对齐快剪](https://github.com/syydaniel/face-aligned-montage)；整条流程 [套娃](https://github.com/syydaniel/taowa) · [剧组](https://github.com/syydaniel/juzu) · [对话变技能](https://github.com/syydaniel/duihua-bian-jineng)。拿不准用哪个，看[怎么选](https://github.com/syydaniel/skills#怎么选)。</sub>
+<!-- /series:foot -->
