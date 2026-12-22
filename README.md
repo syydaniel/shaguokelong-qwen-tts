@@ -1,10 +1,10 @@
 # 优化克隆工作流 · 千问TTS（声音克隆傻瓜包）
 
 <!-- series:head 由 syydaniel/skills 生成，请到那边改 -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-dark.svg"><img src="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-light.svg" width="100%" alt="声音克隆傻瓜包：点点网页，就能用自己的声音配音"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-dark.svg"><img src="https://raw.githubusercontent.com/syydaniel/syydaniel/main/assets/banner/shaguokelong-qwen-tts-light.svg" width="100%" alt="声音克隆傻瓜包：双击安装，在网页上克隆自己的声音"></picture>
 <!-- /series:head -->
 
-用你自己的声音给视频配音。克隆用阿里开源的千问 Qwen3-TTS（1.7B），听写核对用 Whisper，**全部在你自己的 Mac 上跑**，录音不上传，不用付费接口。
+用你自己的声音给视频配音。克隆用阿里开源的千问 Qwen3-TTS（1.7B），听写核对用 Whisper，都在你自己的电脑上跑，录音不上传，也不用付费接口。
 
 <!-- series:card 由 syydaniel/skills 生成，请到那边改 -->
 | 一眼看懂 | |
@@ -17,7 +17,7 @@
 | 哪里要你点头 | 两轮盲选，你听着顺耳的留下 |
 | 看视频 | [手把手教你在本地克隆自己的声音](https://www.bilibili.com/video/BV1p4C8zEEJk/) |
 
-<sub>**One-click voice cloning.** Clone your own voice from a local web page, no command line needed. Needs: 8 to 12 GB of space and a quiet room. Runs on: Apple silicon Mac, or Windows with an NVIDIA GPU.</sub>
+<sub>**One-click voice cloning.** Voice cloning on your own computer, run from a web page. Needs: 8 to 12 GB of space and a quiet room. Runs on: Apple silicon Mac, or Windows with an NVIDIA GPU.</sub>
 <!-- /series:card -->
 
 ## 要什么
@@ -57,16 +57,16 @@
 
 录音和盲选只要做一次。存成音色以后，下次在「开始」页点「用这个」，直接去第 5 步配稿子。可以存好几个，比如「讲课的我」「聊天的我」。
 
-## 几个关键做法（为什么这样做）
+## 为什么这样做
 
-- **参考音最重要**：模型只听 10 秒左右的参考录音，照着它的音色和说话习惯念新的文字（不是训练，是照着参考去模仿）。参考音会先**去混响**：去掉房间里的回声，只留干净的人声，不改音色。所以录严肃、口语、自由发挥三种说话方式，再用盲听挑，不靠猜。
-- **语速按「每分钟多少字」算**：只算念字的时间，不算句子之间的停顿。平时说话大约每分钟 320 字，正片常见 330–340，慢一点的教程 300–315。
-- **想快一点，先给原声变速，再克隆**：不去拉伸生成好的声音（拉伸会有电音），而是先把你的参考录音加快或放慢一点，模型会跟着这个节奏说话。每条参考音克隆出来的快慢不完全一样，工具会实测一遍，差了 5% 以上就自动校准、重念。
-- **一句念 3 遍再挑**：同一句话每次念出来都不太一样。每遍用 Whisper 听写一次、和原稿比，排除念错的、念到一半被截断的、低频发嗡或高频发刺的、一口气没停或停得太碎的，再挑语速最接近目标的那遍。
-- **气口**：句子之间停多久、段落之间停多久、句子里面太长的停顿压到多短，都可以在第 5 步调。还可以用录下来的环境底噪填停顿，比纯静音自然。
-- **数字读法**：2024年 念成「二零二四年」，不念「两千零二十四年」；30% 念「百分之三十」；2个 念「两个」。字幕保留原来的写法。
-- **多音字和语料库**：「一行代码」的行、「增长」的长这类常见情况已经内置；另外自带一个 666 条的语料库 `程序/多音字_内置.txt`——结构助词「地」念 de（慢慢地、认真地，土地、当地、各地、特地不动），加上空调、主角这类常用多音字。遇到念错的，点那句的「纠正念法」，把读错的字换成读音唯一的同音字（比如「折腾」写成「折疼」）。改动的词会自动记进 `多音字.txt`，下次遇到直接念对，字幕还是原来的字。`多音字.txt` 只存你自己的纠正，和内置的冲突时以你的为准；写「原词 = 原词」可以关掉内置的某一条。
-- **暖声不是变声**：音色后期只调均衡、压缩和一点混响，不改音高，所以还是你的声音。
+- 参考音对结果影响最大。模型只听 10 秒左右的参考录音，照着它的音色和说话习惯念新的文字，中间没有训练的过程。所以要录严肃、口语、自由发挥三种说话方式，再用盲听来挑。参考音会先去混响，去掉房间里的回声，音色不变。
+- 语速按「每分钟多少字」算，只算念字的时间，不算句子之间的停顿。平时说话大约每分钟 320 字，正片常见 330–340，慢一点的教程 300–315。
+- 想快一点或慢一点，就先给参考录音变速，再克隆，模型会跟着这个节奏说话。直接拉伸生成好的声音会有电音。每条参考音克隆出来的快慢不完全一样，工具会实测一遍，差了 5% 以上就自动校准、重念。
+- 一句念 3 遍再挑，因为同一句话每次念出来都不太一样。每遍用 Whisper 听写一次、和原稿比，排除念错的、念到一半被截断的、低频发嗡或高频发刺的、一口气没停或停得太碎的，再挑语速最接近目标的那遍。
+- 句子之间停多久、段落之间停多久、句子里面太长的停顿压到多短，都可以在第 5 步调。还可以用录下来的环境底噪填停顿，比纯静音自然。
+- 数字按口语读：2024年 念成「二零二四年」，不念「两千零二十四年」；30% 念「百分之三十」；2个 念「两个」。字幕保留原来的写法。
+- 多音字：「一行代码」的行、「增长」的长这类常见情况已经内置；另外自带一个 666 条的语料库 `程序/多音字_内置.txt`，里面有结构助词「地」念 de（慢慢地、认真地，土地、当地、各地、特地不动），加上空调、主角这类常用多音字。遇到念错的，点那句的「纠正念法」，把读错的字换成读音唯一的同音字（比如「折腾」写成「折疼」）。改动的词会自动记进 `多音字.txt`，下次遇到直接念对，字幕还是原来的字。`多音字.txt` 只存你自己的纠正，和内置的冲突时以你的为准；写「原词 = 原词」可以关掉内置的某一条。
+- 音色后期只调均衡、压缩和一点混响，不改音高，听起来还是你的声音。
 
 ## 生成的文件在哪
 
@@ -105,7 +105,7 @@ Qwen3-TTS（阿里通义千问，Apache-2.0）· mlx-audio · mlx-whisper / Whis
 <!-- series:foot 由 syydaniel/skills 生成，请到那边改 -->
 ## 搭着用
 
-- **[人味](https://github.com/syydaniel/renwei)**：配音之前先用人味改一遍稿子，效果差别很大。
+- **[人味](https://github.com/syydaniel/renwei)**：配音之前可以先用人味改一遍稿子。
 - **[卡字](https://github.com/syydaniel/kazi)**：配好的旁白可以直接交给卡字做画面。
 
 <sub>同系列：写稿和声音 [人味](https://github.com/syydaniel/renwei) · [开口](https://github.com/syydaniel/kaikou) · 声音克隆傻瓜包；画面 [卡字](https://github.com/syydaniel/kazi) · [真实感开关](https://github.com/syydaniel/zhenshi-kaiguan) · [小卡](https://github.com/syydaniel/xiaoka)；音乐和卡点 [曲风环游](https://github.com/syydaniel/qufeng-huanyou) · [地理线作曲](https://github.com/syydaniel/dilixian-zuoqu) · [人脸对齐快剪](https://github.com/syydaniel/face-aligned-montage)；整条流程 [套娃](https://github.com/syydaniel/taowa) · [剧组](https://github.com/syydaniel/juzu) · [对话变技能](https://github.com/syydaniel/duihua-bian-jineng)。拿不准用哪个，看[怎么选](https://github.com/syydaniel/skills#怎么选)。</sub>
