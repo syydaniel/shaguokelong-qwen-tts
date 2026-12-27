@@ -628,7 +628,8 @@ function vR2(v){
   if (r && !r.chosen){
     html += `<div class="card" id="blind"><h3>第 ${S.rounds.r2_count} 次 · 盲听：选一条最好的</h3>
     <p class="sub" style="margin:0">你说的：${esc([...(r.chips || []), r.text].filter(Boolean).join('，') || '（没说方向，快慢冷暖各试一步）')}　试听句：「${esc(r.line)}」</p>
-    <div class="blind">${r.items.map(x => `<div class="bitem"><b>${esc(x.label)}</b>${au(x.file)}<button class="b s pick2" data-l="${x.label}">就要这条</button></div>`).join('')}</div></div>`;
+    <div class="blind">${r.items.map(x => `<div class="bitem"><b>${esc(x.label)}</b>${au(x.file)}<button class="b s pick2" data-l="${x.label}">就要这条</button></div>`).join('')}</div>
+    <div class="row"><button class="b" id="disc2">都不满意，丢掉这批重来</button><span class="sub">不会改动你当前的基准（${esc(c.ref)} · ${c.cpm} 字/分 · ${esc(tlabel(c.timbre))}）</span></div></div>`;
   } else {
     if (r && r.chosen){
       const x = r.items.find(i => i.label === r.chosen);
@@ -652,6 +653,7 @@ function vR2(v){
     $$('.chipb').forEach(x => x.classList.toggle('on', chipsOn.includes(x.dataset.k)));
   });
   $$('.pick2').forEach(b => b.onclick = async () => { try { await api('/api/pick2', {label:b.dataset.l}); await refresh(); } catch (e){ toast(e); } });
+  if ($('#disc2')) $('#disc2').onclick = async () => { try { await api('/api/discard2', {}); await refresh(); } catch (e){ toast(e); } };
   if ($('#go2')) $('#go2').onclick = () => { runJob('/api/round2', {chips:chipsOn, text:$('#feel').value, line:$('#line2').value}); chipsOn = []; };
 }
 

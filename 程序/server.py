@@ -123,6 +123,10 @@ class Handler(BaseHTTPRequestHandler):
                 return job("round2", core.job_round2, j.get("chips", []), j.get("text", ""), j.get("line", ""))
             if p == "/api/pick2":
                 return self.send_json(core.pick_round2(j["label"]))
+            if p == "/api/discard2":
+                if core.JOB["busy"]:
+                    return self.send_json(BUSY)
+                return self.send_json(core.discard_round2())
             if p == "/api/voice_save":
                 return self.send_json(core.save_voice(j.get("name", "")))
             if p == "/api/voice_load":

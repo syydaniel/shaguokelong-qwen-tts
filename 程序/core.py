@@ -1213,6 +1213,23 @@ def pick_round2(label):
     return dict(items=ans["items"], chosen=label, config=c)
 
 
+def discard_round2():
+    """丢掉第二轮最新一批未选中的试听，不影响当前基准。"""
+    hist = REF / "第二轮" / "历史.json"
+    rounds = jload(hist, [])
+    if not rounds or rounds[-1].get("chosen"):
+        return round_state()
+    ans = rounds.pop()
+    d = (ROOT / ans["dir"]).resolve() if ans.get("dir") else None
+    if d and (REF / "第二轮").resolve() in d.parents:
+        shutil.rmtree(d, ignore_errors=True)
+    if rounds:
+        jsave(hist, rounds)
+    else:
+        hist.unlink(missing_ok=True)
+    return round_state()
+
+
 def round_state():
     """给网页：第一轮没选之前不发答案；第二轮最后一次没选之前也不发。"""
     r1 = jload(REF / "第一轮" / "答案.json", None)
